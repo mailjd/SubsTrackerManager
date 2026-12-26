@@ -6,7 +6,6 @@ const MAX_OPTION_LENGTH = 120;
 const MAX_OPTIONS_PER_GROUP = 500;
 
 export const MENU_DEFAULTS = Object.freeze({
-  accountTypes: ['手机号', '邮箱', '微信', 'QQ'],
   subscriptionNames: [
     'Tapnow', 'LibTV', '即梦', '豆包', '小云雀', 'SUNO', '剪映', 'AdobeCC',
     'ChatGPT', 'Gemini', 'higgsfield', 'LovArt', 'Askgo', 'Midjourney',
@@ -41,6 +40,30 @@ export const MENU_DEFAULTS = Object.freeze({
 
 const GROUPS = Object.freeze(Object.keys(MENU_DEFAULTS));
 const GROUP_SET = new Set(GROUPS);
+const LEGACY_CATEGORIES_KEY = 'categories';
+
+function menuError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+/**
+ * categories 組變更後，把 legacy KV 'categories' 同步為 menu_options 的
+ * categories 清單（沿用舊格式：排序後的字串陣列），避免舊來源在
+ * 基礎資料庫改名/刪除後復活已移除的值。直接寫 KV，不經 categories.js，
+ * 因此不會遞迴；無 KV 綁定時略過，主儲存寫入失敗不被此同步掩蓋。
+ * @param {any} env
+ * @param {string[]} categories
+ */
+async function syncLegacyCategories(env, categories) {
+  if (!env || !env.SUBSCRIPTIONS_KV) return;
+  try {
+    await putKVJson(env, LEGACY_CATEGORIES_KEY, [...categories].sort());
+  } catch (error) {
+    console.error('[menu-options] 同步 legacy categories 失敗:', error);
+  }
+}
 
 let d1MenusInitPromise = null;
 
@@ -159,6 +182,60 @@ export async function getMenuOptions(env) {
   return hasD1Binding(env) ? getD1Menus(env) : getFallbackMenus(env);
 }
 
+async function getD1GroupValues(env, group) {
+  const rows = await env.SUBSCRIPTIONS_DB.prepare(`
+    SELECT value FROM menu_options
+    WHERE group_key = ?
+    ORDER BY sort_order ASC, rowid ASC
+  `).bind(group).all();
+  const values = [];
+  for (const row of rows.results || []) {
+    const value = cleanOption(row.value);
+    if (value && !values.includes(value)) values.push(value);
+  }
+  return values;
+}
+
+/**
+ * 基礎資料庫列表用：五組攤平的明細，依固定 group 順序與 sort_order 排序。
+ * KV fallback 無時間欄位，sortOrder 為陣列 index、updatedAt 為 null。
+ * @param {any} env
+ * @returns {Promise<Array<{group: string, value: string, sortOrder: number, updatedAt: string|null}>>}
+ */
+export async function getMenuOptionItems(env) {
+  if (!hasD1Binding(env)) {
+    const menus = await getFallbackMenus(env);
+    return GROUPS.flatMap((group) => menus[group].map((value, index) => ({
+      group, value, sortOrder: index, updatedAt: null
+    })));
+  }
+
+  await ensureD1MenusInitialized(env);
+  const rows = await env.SUBSCRIPTIONS_DB.prepare(`
+    SELECT group_key, value, sort_order, updated_at
+    FROM menu_options
+    ORDER BY sort_order ASC, rowid ASC
+  `).all();
+  const byGroup = new Map(GROUPS.map((group) => [group, []]));
+  const seen = new Set();
+  for (const row of rows.results || []) {
+    const group = String(row.group_key || '');
+    if (!isValidMenuGroup(group)) continue;
+    const value = cleanOption(row.value);
+    const key = `${group}\u0000${value}`;
+    if (!value || seen.has(key)) continue;
+    seen.add(key);
+    const sortOrder = Number(row.sort_order);
+    byGroup.get(group).push({
+      group,
+      value,
+      sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
+      updatedAt: row.updated_at ? String(row.updated_at) : null
+    });
+  }
+  return GROUPS.flatMap((group) => byGroup.get(group));
+}
+
 /** @param {any} env @param {string} group @param {string} value */
 export async function addMenuOption(env, group, value, options = {}) {
   if (!isValidMenuGroup(group)) throw new Error('无效的菜单分组');
@@ -171,6 +248,7 @@ export async function addMenuOption(env, group, value, options = {}) {
       if (all[group].length >= MAX_OPTIONS_PER_GROUP) throw new Error('菜单项数量已达到上限');
       all[group].push(item);
       await putKVJson(env, LEGACY_KEY, all);
+      if (group === 'categories') await syncLegacyCategories(env, all.categories);
     }
     return options.returnMenus === false ? null : all;
   }
@@ -193,6 +271,7 @@ export async function addMenuOption(env, group, value, options = {}) {
       .bind(group, item, Number(maxRow?.max_sort ?? -1) + 1, now, now),
     db.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group)
   ]);
+  if (group === 'categories') await syncLegacyCategories(env, await getD1GroupValues(env, 'categories'));
   return options.returnMenus === false ? null : getD1Menus(env);
 }
 
@@ -206,6 +285,7 @@ export async function removeMenuOption(env, group, value) {
     const all = await getFallbackMenus(env);
     all[group] = all[group].filter((entry) => entry !== item);
     await putKVJson(env, LEGACY_KEY, all);
+    if (group === 'categories') await syncLegacyCategories(env, all.categories);
     return all;
   }
 
@@ -215,7 +295,9 @@ export async function removeMenuOption(env, group, value) {
     env.SUBSCRIPTIONS_DB.prepare('DELETE FROM menu_options WHERE group_key = ? AND value = ?').bind(group, item),
     env.SUBSCRIPTIONS_DB.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group)
   ]);
-  return getD1Menus(env);
+  const menus = await getD1Menus(env);
+  if (group === 'categories') await syncLegacyCategories(env, menus.categories);
+  return menus;
 }
 
 /** @param {any} env @param {string|null} group */
@@ -227,6 +309,7 @@ export async function resetMenuOptions(env, group = null) {
     const all = await getFallbackMenus(env);
     for (const key of targets) all[key] = [...MENU_DEFAULTS[key]];
     await putKVJson(env, LEGACY_KEY, all);
+    if (targets.includes('categories')) await syncLegacyCategories(env, all.categories);
     return all;
   }
 
@@ -247,7 +330,9 @@ export async function resetMenuOptions(env, group = null) {
       .bind(key, now, now));
   }
   await db.batch(statements);
-  return getD1Menus(env);
+  const menus = await getD1Menus(env);
+  if (targets.includes('categories')) await syncLegacyCategories(env, menus.categories);
+  return menus;
 }
 
 /**
@@ -259,6 +344,7 @@ export async function setMenuOptions(env, value) {
   const normalized = normalizeStored(value || {});
   if (!hasD1Binding(env)) {
     await putKVJson(env, LEGACY_KEY, normalized);
+    await syncLegacyCategories(env, normalized.categories);
     return normalized;
   }
 
@@ -279,38 +365,99 @@ export async function setMenuOptions(env, value) {
       .bind(group, now, now));
   }
   await db.batch(statements);
-  return getD1Menus(env);
+  const menus = await getD1Menus(env);
+  await syncLegacyCategories(env, menus.categories);
+  return menus;
 }
 
+/**
+ * 基礎資料庫改名：保留原 sort_order / created_at，只更新 value 與 updated_at。
+ * 不連動既有訂閱記錄（訂閱上的舊值保持不變）。
+ * @param {any} env @param {string} group @param {string} oldName @param {string} newName
+ */
+export async function renameMenuOption(env, group, oldName, newName) {
+  if (!isValidMenuGroup(group)) throw menuError('无效的菜单分组', 400);
+  const oldValue = cleanOption(oldName);
+  const newValue = cleanOption(newName);
+  if (!oldValue) throw menuError('原菜单项不能为空', 400);
+  if (!newValue) throw menuError('菜单项不能为空', 400);
 
-/** All editors (Database and existing 管理菜单) write these same records. */
-export async function listBaseData(env) {
-  const menus = await getMenuOptions(env);
   if (!hasD1Binding(env)) {
-    return Object.entries(menus).flatMap(([group, items]) => items.map(value => ({ group, value, updatedAt: '' })));
+    const all = await getFallbackMenus(env);
+    const index = all[group].indexOf(oldValue);
+    if (index === -1) throw menuError('菜单项不存在', 404);
+    if (newValue !== oldValue && all[group].includes(newValue)) {
+      throw menuError('菜单项已存在', 409);
+    }
+    if (newValue !== oldValue) {
+      all[group][index] = newValue;
+      await putKVJson(env, LEGACY_KEY, all);
+    }
+    if (group === 'categories') await syncLegacyCategories(env, all.categories);
+    return all;
   }
-  const result = await env.SUBSCRIPTIONS_DB.prepare('SELECT group_key, value, updated_at FROM menu_options ORDER BY group_key, sort_order, rowid').all();
-  return (result.results || []).map(r => ({group:r.group_key, value:r.value, updatedAt:r.updated_at}));
+
+  await ensureD1MenusInitialized(env);
+  const db = env.SUBSCRIPTIONS_DB;
+  const existing = await db.prepare(
+    'SELECT value, sort_order, created_at, updated_at FROM menu_options WHERE group_key = ? AND value = ? LIMIT 1'
+  ).bind(group, oldValue).first();
+  if (!existing) throw menuError('菜单项不存在', 404);
+  if (newValue !== oldValue) {
+    const conflict = await db.prepare(
+      'SELECT 1 AS found FROM menu_options WHERE group_key = ? AND value = ? LIMIT 1'
+    ).bind(group, newValue).first();
+    if (conflict) throw menuError('菜单项已存在', 409);
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare('UPDATE menu_options SET value = ?, updated_at = ? WHERE group_key = ? AND value = ?')
+        .bind(newValue, now, group, oldValue),
+      db.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group)
+    ]);
+  }
+  const menus = await getD1Menus(env);
+  if (group === 'categories') await syncLegacyCategories(env, menus.categories);
+  return menus;
 }
 
-export async function renameMenuOption(env, group, oldValue, newValue) {
-  if (!isValidMenuGroup(group)) throw new Error('无效的基础资料分组');
-  const old = cleanOption(oldValue), value = cleanOption(newValue);
-  if (!old || !value) throw new Error('菜单内容不能为空');
-  const menus = await getMenuOptions(env);
-  if (!menus[group].includes(old)) throw new Error('原菜单项已变更，请刷新后重试');
-  if (old === value) return menus;
-  if (menus[group].includes(value)) throw new Error('此分组已存在相同内容');
+/**
+ * 基礎資料庫排序：values 必須恰為該組現有值的排列（不多不少、不重複），
+ * 否則以 400 拒絕且不寫入。批次更新 sort_order 與 updated_at。
+ * @param {any} env @param {string} group @param {string[]} values
+ */
+export async function reorderMenuOptions(env, group, values) {
+  if (!isValidMenuGroup(group)) throw menuError('无效的菜单分组', 400);
+  if (!Array.isArray(values)) throw menuError('values 必须为数组', 400);
+  const next = values.map((value) => cleanOption(value));
+
+  const validatePermutation = (current) => {
+    const currentSet = new Set(current);
+    if (next.length !== current.length
+      || new Set(next).size !== next.length
+      || next.some((value) => !value || !currentSet.has(value))) {
+      throw menuError('排序列表必须恰为该分组现有菜单项的排列', 400);
+    }
+  };
+
   if (!hasD1Binding(env)) {
-    menus[group] = menus[group].map(v => v === old ? value : v);
-    await putKVJson(env, LEGACY_KEY, menus);
-    return menus;
+    const all = await getFallbackMenus(env);
+    validatePermutation(all[group]);
+    all[group] = next;
+    await putKVJson(env, LEGACY_KEY, all);
+    if (group === 'categories') await syncLegacyCategories(env, all.categories);
+    return all;
   }
+
+  await ensureD1MenusInitialized(env);
+  const db = env.SUBSCRIPTIONS_DB;
+  validatePermutation(await getD1GroupValues(env, group));
   const now = new Date().toISOString();
-  const results = await env.SUBSCRIPTIONS_DB.batch([
-    env.SUBSCRIPTIONS_DB.prepare('UPDATE menu_options SET value=?, updated_at=? WHERE group_key=? AND value=?').bind(value, now, group, old),
-    env.SUBSCRIPTIONS_DB.prepare('UPDATE menu_option_groups SET updated_at=? WHERE group_key=?').bind(now, group)
-  ]);
-  if (Number(results[0]?.meta?.changes || 0) !== 1) throw new Error('菜单项已被其他操作修改，请刷新重试');
-  return getMenuOptions(env);
+  const statements = next.map((value, index) => db.prepare(
+    'UPDATE menu_options SET sort_order = ?, updated_at = ? WHERE group_key = ? AND value = ?'
+  ).bind(index, now, group, value));
+  statements.push(db.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group));
+  await db.batch(statements);
+  const menus = await getD1Menus(env);
+  if (group === 'categories') await syncLegacyCategories(env, menus.categories);
+  return menus;
 }

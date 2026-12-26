@@ -8,7 +8,32 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   ${themeResources}
+  <script>
+    // 在繪製前依 ?tab= 決定顯示哪個 Tab，避免深連結時閃爍；預設基礎資料庫。
+    (function () {
+      try {
+        var tab = new URLSearchParams(window.location.search).get('tab');
+        document.documentElement.dataset.dbTab = tab === 'accounts' ? 'accounts' : 'basic';
+      } catch (e) {
+        document.documentElement.dataset.dbTab = 'basic';
+      }
+    })();
+  </script>
   <style>
+    html[data-db-tab="accounts"] #databaseBasicPanel { display: none; }
+    html:not([data-db-tab="accounts"]) #databaseAccountsPanel { display: none; }
+    .database-tab-btn { border: 1px solid #d1d5db; background: #ffffff; color: #374151; }
+    .database-tab-btn:hover { background: #f9fafb; }
+    html[data-db-tab="basic"] .database-tab-btn[data-database-tab="basic"],
+    html[data-db-tab="accounts"] .database-tab-btn[data-database-tab="accounts"] {
+      background: #4f46e5; border-color: #4f46e5; color: #ffffff;
+    }
+    html.dark .database-tab-btn { background: #1f2937; border-color: #374151; color: #d1d5db; }
+    html.dark .database-tab-btn:hover { background: #374151; }
+    html.dark[data-db-tab="basic"] .database-tab-btn[data-database-tab="basic"],
+    html.dark[data-db-tab="accounts"] .database-tab-btn[data-database-tab="accounts"] {
+      background: #4f46e5; border-color: #6366f1; color: #ffffff;
+    }
     .db-card { border-radius: 0.875rem; }
     .db-toolbar button, .db-toolbar a { min-height: 42px; }
     .db-help { line-height: 1.7; }
@@ -21,13 +46,13 @@
     .table-wrap { box-shadow: 0 4px 10px rgba(15,23,42,.06); }
     html.dark .table-wrap { box-shadow: 0 4px 14px rgba(0,0,0,.35); }
     .db-grid-table { table-layout: fixed; min-width: 1280px; }
-    #baseTable thead { position:sticky;top:0;z-index:5;background:#f8fafc; }
-    html.dark #baseTable thead {background:#111827;}
-    .db-grid-table th { position: relative; user-select: none; white-space: nowrap; overflow: visible; }
-    .db-grid-table th[data-col] { cursor: grab; padding-right: 2rem; }
-    .db-grid-table th[data-col="select"], .db-grid-table th[data-col="actions"] { cursor: default; }
-    .db-grid-table th.db-dragging { opacity: .45; }
-    .db-grid-table td { overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    .db-basic-grid-table { table-layout: fixed; min-width: 780px; }
+    .db-grid-table th, .db-basic-grid-table th { position: relative; user-select: none; white-space: nowrap; overflow: visible; }
+    .db-grid-table th[data-col], .db-basic-grid-table th[data-basic-col] { cursor: grab; padding-right: 2rem; }
+    .db-grid-table th[data-col="select"], .db-grid-table th[data-col="actions"],
+    .db-basic-grid-table th[data-basic-col="actions"] { cursor: default; }
+    .db-grid-table th.db-dragging, .db-basic-grid-table th.db-dragging { opacity: .45; }
+    .db-grid-table td, .db-basic-grid-table td { overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
     .db-header-label { display:inline-block; max-width:calc(100% - 1.4rem); overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
     .db-sort-btn { position:absolute; right:9px; top:50%; transform:translateY(-50%); color:#9ca3af; font-size:.7rem; padding:.15rem .2rem; border-radius:.25rem; z-index:2; }
     .db-sort-btn:hover, .db-sort-btn.active { color: #4f46e5; background: #eef2ff; }
@@ -39,27 +64,59 @@
     .db-cell-selected { background: #eef2ff !important; box-shadow: inset 0 0 0 1px #818cf8; }
     .db-cell-anchor { box-shadow: inset 0 0 0 2px #4f46e5 !important; }
     .db-cell-editor { width:100%; min-width:0; border:1px solid #6366f1; border-radius:.25rem; padding:.35rem .45rem; background:white; color:#111827; outline:none; }
-    .db-table-sort-menu { position:fixed; z-index:9999; min-width:150px; background:white; border:1px solid #e5e7eb; border-radius:.5rem; box-shadow:0 12px 30px rgba(15,23,42,.18); padding:.35rem; }
-    .db-table-sort-menu button { display:block; width:100%; text-align:left; padding:.5rem .65rem; border-radius:.35rem; font-size:.8rem; }
-    .db-table-sort-menu button:hover { background:#f3f4f6; }
-    @media (max-width: 0px) {
+    .db-sort-btn.filtered { color:#92400e; background:rgba(251,191,36,.28); box-shadow:inset 0 0 0 1px rgba(245,158,11,.55); }
+    .db-sort-btn.filtered::after { content:''; position:absolute; right:1px; top:1px; width:5px; height:5px; border-radius:999px; background:#f59e0b; }
+    th.db-header-filtered .db-header-label { color:#92400e; }
+    .db-table-sort-menu { position:fixed; z-index:9999; width:290px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; background:white; border:1px solid #dbe3ee; border-radius:9px; box-shadow:0 12px 30px rgba(15,23,42,.18); padding:6px; }
+    .db-table-sort-menu button { display:block; width:100%; text-align:left; padding:8px 10px; border-radius:6px; font-size:13px; color:#334155; }
+    .db-table-sort-menu button:hover { background:#eef2ff; color:#3730a3; }
+    .db-table-sort-menu button:disabled { opacity:.45; cursor:not-allowed; }
+    .db-header-filter { border-top:1px solid #e5e7eb; margin-top:5px; padding-top:7px; }
+    .db-header-filter-search { width:100%; padding:7px 9px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; background:#fff; color:#111827; outline:none; }
+    .db-header-filter-values { max-height:190px; overflow:auto; margin-top:6px; border:1px solid #e5e7eb; border-radius:6px; padding:4px; }
+    .db-header-filter-value { display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:5px; font-size:12px; cursor:pointer; color:#334155; }
+    .db-header-filter-value:hover { background:#f3f4f6; }
+    .db-header-filter-count { margin-left:auto; color:#9ca3af; font-size:11px; }
+    .db-header-filter-tools { display:flex; gap:5px; margin-top:6px; }
+    .db-header-filter-tools button { width:auto; flex:1; padding:6px 7px; text-align:center; font-size:12px; border:1px solid #dbe3ee; }
+    .db-header-filter-actions { display:flex; gap:6px; margin-top:7px; }
+    .db-header-filter-actions button { flex:1; text-align:center; }
+    .db-header-filter-actions button.db-filter-apply { background:#4f46e5; color:#fff; }
+    .db-header-filter-actions button.db-filter-apply:hover { background:#4338ca; color:#fff; }
+    .db-header-filter-actions button.db-filter-cancel { border:1px solid #dbe3ee; }
+    /* Batch D：暗色爆白修正（色值對齊 adminPage 訂閱表格；html.dark 由 theme-resources 依 themeMode 設定） */
+    html.dark .db-cell-editable:hover { background:#273449; box-shadow:inset 0 0 0 1px #818cf8; }
+    html.dark .db-cell-selected { background:#273449 !important; color:#f3f4f6 !important; box-shadow:inset 0 0 0 1px #818cf8; }
+    html.dark .db-cell-anchor { background:#2b3952 !important; color:#fff !important; box-shadow:inset 0 0 0 2px #818cf8 !important; }
+    html.dark .db-cell-pending { background:#493919 !important; color:#fde68a; box-shadow:inset 0 0 0 1px #f59e0b; }
+    html.dark .db-cell-pending.db-cell-selected, html.dark .db-cell-pending.db-cell-anchor { background:#493919 !important; color:#fde68a !important; box-shadow:inset 0 0 0 2px #f59e0b !important; }
+    html.dark .db-cell-editor { background:#111827 !important; color:#f9fafb !important; border-color:#818cf8; color-scheme:dark; }
+    html.dark .db-sort-btn { color:#9ca3af; }
+    html.dark .db-sort-btn:hover, html.dark .db-sort-btn.active { color:#c7d2fe; background:rgba(99,102,241,.28); }
+    html.dark .db-sort-btn.filtered { color:#fef3c7; background:rgba(251,191,36,.24); box-shadow:inset 0 0 0 1px rgba(251,191,36,.5); }
+    html.dark th.db-header-filtered .db-header-label { color:#fcd34d; }
+    html.dark .db-resize-grip:hover { background:rgba(129,140,248,.35); }
+    html.dark .db-table-sort-menu { background:#1f2937; border-color:#475569; color:#e5e7eb; }
+    html.dark .db-table-sort-menu button { color:#e5e7eb; }
+    html.dark .db-table-sort-menu button:hover { background:#273449; color:#fff; }
+    html.dark .db-header-filter { border-top-color:#475569; }
+    html.dark .db-header-filter-search { background:#111827 !important; color:#f9fafb !important; border-color:#475569 !important; color-scheme:dark; }
+    html.dark .db-header-filter-values { border-color:#475569; }
+    html.dark .db-header-filter-value { color:#e5e7eb; }
+    html.dark .db-header-filter-value:hover { background:#273449; }
+    html.dark .db-header-filter-count { color:#9ca3af; }
+    html.dark .db-header-filter-tools button, html.dark .db-header-filter-actions button.db-filter-cancel { border-color:#475569; }
+    html.dark .db-header-filter-actions button.db-filter-apply { background:#4f46e5; color:#fff; }
+    html.dark .db-header-filter-actions button.db-filter-apply:hover { background:#6366f1; color:#fff; }
+    html.dark #accountsTable thead th, html.dark #basicMenuTable thead th { background:#111827 !important; color:#f9fafb !important; border-bottom:1px solid #4b5563; }
+    html.dark #accountsTable tbody tr:hover td, html.dark #basicMenuTable tbody tr:hover td { background:#273449; }
+    @media (max-width: 768px) {
       .responsive-table thead { display:none; }
       .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display:block; width:100%; }
       .responsive-table tr { border-bottom:1px solid #e5e7eb; padding:.5rem 0; }
       .responsive-table td { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.65rem 1rem; }
       .responsive-table td::before { content:attr(data-label); font-weight:600; color:#6b7280; flex:0 0 5.5rem; }
     }
-    html.dark .db-cell-editable:hover { background:#273449; }
-    html.dark .db-cell-selected { background:#253247!important;color:#f3f4f6;box-shadow:inset 0 0 0 1px #818cf8; }
-    html.dark .db-cell-pending, html.dark .db-cell-pending.db-cell-selected { background:#493919!important;color:#fde68a; }
-    html.dark .db-cell-anchor { background:#2b3952!important;color:#fff!important;box-shadow:inset 0 0 0 2px #818cf8!important; }
-    html.dark .db-cell-pending.db-cell-anchor { background:#493919!important;color:#fde68a!important;box-shadow:inset 0 0 0 2px #f59e0b!important; }
-    html.dark .db-cell-editor, html.dark .db-cell-editor option, html.dark .db-table-sort-menu { background:#182235;color:#e5e7eb;border-color:#475569; }
-    html.dark .db-table-sort-menu button:hover, html.dark .db-sort-btn:hover, html.dark .db-sort-btn.active { background:#334155;color:#c7d2fe; }
-    .db-sort-btn { width:22px!important;min-width:22px!important;max-width:22px!important; }
-    .db-resize-grip { min-width:7px!important;max-width:7px!important; }
-    [role="tab"][aria-selected="true"] { background:#4f46e5!important;color:white!important; }
-    .db-grid-table td { height:48px; }
   </style>
 </head>
 <body class="bg-gray-100 min-h-screen">
@@ -75,7 +132,7 @@
         <div class="hidden md:flex items-center space-x-3 ml-auto">
           <a href="/admin/dashboard" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-chart-line mr-1"></i>仪表盘</a>
           <a href="/admin" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-list mr-1"></i>订阅记录</a>
-<a href="/admin/history" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-history mr-1"></i>订阅历史</a>
+          <a href="/admin/history" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-receipt mr-1"></i>訂閱歷史</a>
           <a href="/admin/database" class="text-indigo-600 border-b-2 border-indigo-600 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-database mr-1"></i>Database</a>
           <a href="/admin/notify-logs" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-history mr-1"></i>通知历史</a>
           <a href="/admin/config" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition"><i class="fas fa-cog mr-1"></i>系统配置</a>
@@ -90,7 +147,7 @@
       <div class="px-4 pt-2 pb-4 space-y-2">
         <a href="/admin/dashboard" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-chart-line w-6 text-center mr-2"></i>仪表盘</a>
         <a href="/admin" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-list w-6 text-center mr-2"></i>订阅记录</a>
-<a href="/admin/history" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-history w-6 text-center mr-2"></i>订阅历史</a>
+        <a href="/admin/history" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-receipt w-6 text-center mr-2"></i>訂閱歷史</a>
         <a href="/admin/database" class="block px-3 py-3 rounded-md text-base font-medium text-indigo-700 bg-indigo-50"><i class="fas fa-database w-6 text-center mr-2"></i>Database</a>
         <a href="/admin/notify-logs" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-history w-6 text-center mr-2"></i>通知历史</a>
         <a href="/admin/config" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600"><i class="fas fa-cog w-6 text-center mr-2"></i>系统配置</a>
@@ -100,12 +157,95 @@
   </nav>
 
   <main data-app-content class="app-content-shell px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
-    <div class="flex gap-2 mb-6" role="tablist" aria-label="Database 分页">
-      <button id="baseDatabaseTab" type="button" role="tab" aria-selected="true" aria-controls="baseTabPanel" class="px-5 py-3 rounded-lg bg-indigo-600 text-white">1. 基礎資料庫</button>
-      <button id="accountDatabaseTab" type="button" role="tab" aria-selected="false" aria-controls="accountTabPanel" class="px-5 py-3 rounded-lg bg-white text-gray-700">2. 帳號密碼</button>
+    <div role="tablist" aria-label="Database 分頁" class="flex flex-wrap gap-2 mb-6">
+      <button id="databaseBasicTab" type="button" role="tab" data-database-tab="basic" aria-selected="true" aria-controls="databaseBasicPanel" class="database-tab-btn inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-semibold transition">
+        <i class="fas fa-layer-group mr-2"></i>基礎資料庫
+      </button>
+      <button id="databaseAccountsTab" type="button" role="tab" data-database-tab="accounts" aria-selected="false" aria-controls="databaseAccountsPanel" tabindex="-1" class="database-tab-btn inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-semibold transition">
+        <i class="fas fa-key mr-2"></i>帳號密碼
+      </button>
     </div>
-    ${baseDatabasePanel}
-    <div id="accountTabPanel" class="hidden" role="tabpanel" aria-labelledby="accountDatabaseTab">
+
+    <section id="databaseBasicPanel" role="tabpanel" aria-labelledby="databaseBasicTab">
+      <section class="db-card bg-white border border-gray-200 shadow-sm p-6 sm:p-7 mb-6">
+        <div class="flex items-start gap-4">
+          <div class="w-12 h-12 rounded-xl bg-gray-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+            <i class="fas fa-layer-group text-xl"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Database · 基礎資料庫</h1>
+              <span class="inline-flex items-center rounded-full bg-gray-50 text-indigo-700 px-2.5 py-1 text-xs font-semibold">Menu Options</span>
+            </div>
+            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">統一管理訂閱名稱、會員級別、使用人、訂閱類型與分類標籤，與訂閱記錄頁「管理菜單」共用同一份資料。普通 Admin 即可新增、改名、刪除與排序，不需進入 SuperAdmin mode；改名或刪除只影響菜單選項，不會修改已有訂閱記錄。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="db-card db-toolbar bg-white border border-gray-200 shadow-sm p-5 mb-5">
+        <div class="flex flex-col xl:flex-row xl:items-center gap-4">
+          <div class="flex flex-col sm:flex-row gap-2 sm:gap-3">
+            <label class="sr-only" for="basicMenuGroupFilter">類別篩選</label>
+            <select id="basicMenuGroupFilter" class="px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500">
+              <option value="all" selected>全部類別</option>
+              <option value="subscriptionNames">訂閱名稱</option>
+              <option value="memberLevels">會員級別</option>
+              <option value="users">使用人</option>
+              <option value="subscriptionTypes">訂閱類型</option>
+              <option value="categories">分類標籤</option>
+            </select>
+            <button id="basicMenuResetBtn" type="button" disabled class="inline-flex items-center justify-center border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium transition disabled:opacity-40 disabled:cursor-not-allowed">
+              <i class="fas fa-undo mr-2"></i>重置該類別
+            </button>
+          </div>
+          <div class="relative flex-1 min-w-0">
+            <input id="basicMenuSearchInput" type="text" placeholder="搜尋名稱或類別..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-search"></i></span>
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2 sm:gap-3 mt-4 pt-4 border-t border-gray-200">
+          <label class="sr-only" for="basicMenuAddGroup">新增類別</label>
+          <select id="basicMenuAddGroup" class="px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500">
+            <option value="subscriptionNames" selected>訂閱名稱</option>
+            <option value="memberLevels">會員級別</option>
+            <option value="users">使用人</option>
+            <option value="subscriptionTypes">訂閱類型</option>
+            <option value="categories">分類標籤</option>
+          </select>
+          <label class="sr-only" for="basicMenuAddName">新增名稱</label>
+          <input id="basicMenuAddName" type="text" maxlength="120" placeholder="輸入要新增的名稱" class="flex-1 min-w-0 px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+          <button id="basicMenuAddBtn" type="button" class="inline-flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
+            <i class="fas fa-plus mr-2"></i>新增
+          </button>
+        </div>
+      </section>
+
+      <div class="flex items-center justify-between gap-3 mb-3 px-1">
+        <div id="basicMenuSummary" class="text-sm text-gray-500">正在載入...</div>
+        <button id="basicClearHeaderFiltersBtn" type="button" class="hidden text-sm text-amber-700 hover:text-amber-900 font-medium"><i class="fas fa-filter mr-1"></i>清除全部篩選</button>
+      </div>
+
+      <div class="table-wrap bg-white rounded-lg overflow-hidden border border-gray-200">
+        <div class="overflow-x-auto">
+          <table id="basicMenuTable" class="w-full divide-y divide-gray-200 db-basic-grid-table">
+            <thead class="bg-gray-50">
+              <tr>
+                <th data-basic-col="group" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">類別</th>
+                <th data-basic-col="value" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">名稱</th>
+                <th data-basic-col="sortOrder" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">排序</th>
+                <th data-basic-col="updatedAt" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">最後修改時間</th>
+                <th data-basic-col="actions" class="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody id="basicMenuBody" class="divide-y divide-gray-200">
+              <tr><td colspan="5" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div id="databaseAccountsPanel" role="tabpanel" aria-labelledby="databaseAccountsTab">
     <section class="db-card bg-white border border-gray-200 shadow-sm p-6 sm:p-7 mb-6">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div class="flex items-start gap-4">
@@ -132,7 +272,7 @@
     <section class="db-card db-toolbar bg-white border border-gray-200 shadow-sm p-5 mb-5">
       <div class="flex flex-col xl:flex-row xl:items-center gap-4">
         <div class="relative flex-1 min-w-0">
-          <input id="searchInput" type="text" placeholder="搜索账号序号、账号、实名人或账号类型..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+          <input id="searchInput" type="text" placeholder="搜索账号序号、公/私、账号、实名人或账号类型..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
           <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-search"></i></span>
         </div>
         <div class="flex flex-col sm:flex-row gap-2 sm:gap-3 xl:flex-shrink-0">
@@ -172,14 +312,14 @@
           <select id="databaseTableTemplateSelect" class="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white"><option value="">显示模板</option></select>
           <button id="saveDatabaseTableTemplateBtn" type="button" class="px-3 py-2 text-sm border border-indigo-200 text-indigo-700 rounded-lg bg-white hover:bg-indigo-50"><i class="fas fa-bookmark mr-1"></i>保存模板</button>
           <button id="deleteDatabaseTableTemplateBtn" type="button" disabled class="px-3 py-2 text-sm border border-gray-200 text-gray-600 rounded-lg bg-white hover:bg-gray-50 disabled:opacity-40"><i class="fas fa-trash-alt mr-1"></i>删除模板</button>
-          <button id="displayDatabaseColumnsBtn" type="button" class="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white">显示/隐藏列</button>
           <button id="resetDatabaseTableLayoutBtn" type="button" class="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-50"><i class="fas fa-table mr-1"></i>重置Layout</button>
+          <button id="clearAccountHeaderFiltersBtn" type="button" class="hidden px-3 py-2 text-sm border border-amber-300 text-amber-800 rounded-lg bg-amber-50 hover:bg-amber-100"><i class="fas fa-filter mr-1"></i>清除全部篩選</button>
           <button id="cancelDatabaseTableEditsBtn" type="button" disabled class="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white disabled:bg-gray-100 disabled:text-gray-400"><i class="fas fa-undo mr-1"></i>取消</button>
           <button id="saveDatabaseTableEditsBtn" type="button" disabled class="px-3 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white rounded-lg"><i class="fas fa-save mr-1"></i>保存</button>
           <button id="bulkDeleteAccountsBtn" type="button" disabled class="px-3 py-2 text-sm bg-red-600 hover:bg-red-700 disabled:bg-gray-300 text-white rounded-lg"><i class="fas fa-trash-alt mr-1"></i>批量删除</button>
         </div>
       </div>
-      <div class="text-xs text-gray-500 mt-2">支持拖动资料表头位置、双击表头自动排序、表头右侧箭头设置排序顺序、拖动列边缘调整宽度、最多 5 个显示模板、双击资料单格编辑、复制/粘贴与暂存修改。选择列固定最左、操作列固定最右，避免最後修改時間右侧出现异常勾选/输入栏。密码列维持安全状态显示，不开放表格内明文编辑。</div>
+      <div class="text-xs text-gray-500 mt-2">支持拖动资料表头位置、双击表头自动排序、表头右侧箭头设置排序与筛选、拖动列边缘调整宽度、最多 5 个显示模板、双击资料单格编辑、复制/粘贴与暂存修改。选择列固定最左、操作列固定最右，避免最後修改時間右侧出现异常勾选/输入栏。密码列维持安全状态显示，不开放表格内明文编辑。</div>
     </div>
 
     <div class="table-wrap bg-white rounded-lg overflow-hidden border border-gray-200">
@@ -189,9 +329,9 @@
             <tr>
               <th data-col="select" draggable="true" class="px-3 py-3 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">选择</th>
               <th data-col="accountSerial" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号序号</th>
+              <th data-col="ownership" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">公/私</th>
               <th data-col="account" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号</th>
               <th data-col="realName" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">实名人</th>
-              <th data-col="ownerType" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500">公/私</th>
               <th data-col="accountType" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号类型</th>
               <th data-col="tapnow" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Tapnow 密码</th>
               <th data-col="jimeng" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">即梦密码</th>
@@ -230,7 +370,7 @@
       <div class="px-6 py-5 border-b border-gray-200 flex items-start justify-between gap-4">
         <div>
           <h2 class="text-xl font-semibold text-gray-900"><i class="fas fa-file-import text-emerald-600 mr-2"></i>账号数据库批量导入</h2>
-          <p class="text-sm text-gray-500 mt-1">支持直接选择 Excel 文件导入，也支持从 Excel 复制并粘贴。默认列顺序：账号序号、账号、实名人、账号类型、Tapnow密码、即梦密码、微信密码、QQ密码、公/私。旧版 8 列模板仍兼容。</p>
+          <p class="text-sm text-gray-500 mt-1">支持直接选择 Excel 文件导入，也支持从 Excel 复制并粘贴。默认列顺序：账号序号、账号、实名人、账号类型、Tapnow密码、即梦密码、微信密码、QQ密码、公/私（公/私可填公司/个人，留空依序号前綴推断）。</p>
         </div>
         <button id="closeAccountImportModal" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="关闭批量导入"><i class="fas fa-times text-xl"></i></button>
       </div>
@@ -266,9 +406,9 @@
         <div>
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
             <label for="accountImportPaste" class="text-sm font-semibold text-gray-700">或粘贴 Excel 数据</label>
-            <span class="text-xs text-gray-500">支持带表头；默认 9 列，最后一列为公/私；兼容旧版 8 列</span>
+            <span class="text-xs text-gray-500">支持带表头；也支持按 8 列默认顺序直接粘贴</span>
           </div>
-          <textarea id="accountImportPaste" rows="8" class="w-full px-3 py-3 border border-gray-300 rounded-lg font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500 bg-white" placeholder="账号序号	账号	实名人	账号类型	Tapnow密码	即梦密码	微信密码	QQ密码
+          <textarea id="accountImportPaste" rows="8" class="w-full px-3 py-3 border border-gray-300 rounded-lg font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500 bg-white" placeholder="账号序号	账号	实名人	账号类型	Tapnow密码	即梦密码	微信密码	QQ密码	公/私
 001	user@example.com	张三	邮箱	pass1	pass2	pass3	pass4"></textarea>
         </div>
 
@@ -290,6 +430,7 @@
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">账号</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">实名人</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">账号类型</th>
+                  <th class="px-3 py-2 text-left font-semibold text-gray-600">公/私</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">Tapnow</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">即梦</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">微信</th>
@@ -334,11 +475,19 @@
       <form id="accountForm" class="p-6 space-y-6">
         <input type="hidden" id="originalAccount">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div><label for="ownerType" class="block text-sm font-medium text-gray-700 mb-1">公/私 *</label><select id="ownerType" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg bg-white"><option value="公司">公司</option><option value="个人">个人</option></select><p class="text-xs text-gray-500 mt-1">新增时自动生成独立编号；保存时再次检查，避免重复。</p></div>
+          <div>
+            <label for="accountOwnership" class="block text-sm font-medium text-gray-700 mb-1">公/私</label>
+            <select id="accountOwnership" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+              <option value="" id="accountOwnershipUnclassified" class="hidden">未分类</option>
+              <option value="公司" selected>公司</option>
+              <option value="个人">个人</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">新增时切换公/私會自動計算下一個帳號序號；編輯時改公/私不會重編序號。</p>
+          </div>
           <div>
             <label for="accountSerial" class="block text-sm font-medium text-gray-700 mb-1">账号序号 *</label>
-            <input id="accountSerial" type="text" required placeholder="自动生成：公司01号 / 个人01号" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
-            <p class="text-xs text-gray-500 mt-1">按文本保存，001 不会变成 1；账号序号为“配音供应商”时允许多个不同账号重复使用。</p>
+            <input id="accountSerial" type="text" required placeholder="例如：公司01號 / 个人01號" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+            <p class="text-xs text-gray-500 mt-1">依公/私自動填寫，可手改；按文本保存，001 不会变成 1；账号序号为“配音供应商”时允许多个不同账号重复使用。</p>
           </div>
           <div>
             <label for="account" class="block text-sm font-medium text-gray-700 mb-1">账号 *</label>
@@ -350,7 +499,7 @@
           </div>
           <div>
             <label for="accountType" class="block text-sm font-medium text-gray-700 mb-1">账号类型</label>
-            <select id="accountType" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg bg-white"><option value="">未设置</option></select>
+            <input id="accountType" type="text" list="accountTypeOptions" placeholder="例如：手机号 / 邮箱 / 微信 / QQ" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
             <datalist id="accountTypeOptions"></datalist>
           </div>
         </div>
@@ -436,6 +585,58 @@
       { type: 'qq', label: 'QQ', inputId: 'passwordQq', clearId: 'clearQq', wrapId: 'clearQqWrap' }
     ];
 
+    // ── Batch D：帳號密碼表頭篩選（後端 facets + filters 參數） ─────────
+    // 篩選狀態只屬帳號 Tab，獨立 key；欄序/欄寬/模板沿用舊 database key 不變。
+    const ACCOUNT_FILTER_KEY = 'databaseAccountsHeaderFiltersV1';
+    const ACCOUNT_FILTER_FIELDS = ['accountSerial', 'ownership', 'account', 'realName', 'accountType', 'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt'];
+    function loadAccountHeaderFilters() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(ACCOUNT_FILTER_KEY) || '{}');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        const out = {};
+        Object.entries(parsed).forEach(([field, values]) => {
+          if (ACCOUNT_FILTER_FIELDS.includes(field) && Array.isArray(values)) out[field] = values.map((v) => String(v));
+        });
+        return out;
+      } catch (error) { return {}; }
+    }
+    let accountHeaderFilters = loadAccountHeaderFilters();
+    function saveAccountHeaderFilters() {
+      try {
+        if (Object.keys(accountHeaderFilters).length) localStorage.setItem(ACCOUNT_FILTER_KEY, JSON.stringify(accountHeaderFilters));
+        else localStorage.removeItem(ACCOUNT_FILTER_KEY);
+      } catch (error) { /* localStorage 不可用時篩選只在本次頁面生效 */ }
+      updateAccountFilterUi();
+    }
+    function hasAccountHeaderFilter(field) {
+      return Object.prototype.hasOwnProperty.call(accountHeaderFilters, field);
+    }
+    // 組裝 filters 參數；excludeField 用於 facets（只帶其他欄的篩選）。
+    // 空陣列代表「全不選」，必須保留送出，不能當作未篩選丟掉。
+    function buildAccountFiltersParam(excludeField) {
+      const out = {};
+      ACCOUNT_FILTER_FIELDS.forEach((field) => {
+        if (field !== excludeField && Array.isArray(accountHeaderFilters[field])) out[field] = accountHeaderFilters[field].slice();
+      });
+      return Object.keys(out).length ? JSON.stringify(out) : '';
+    }
+    function updateAccountFilterUi() {
+      const btn = document.getElementById('clearAccountHeaderFiltersBtn');
+      if (!btn) return;
+      const count = Object.keys(accountHeaderFilters).length;
+      btn.classList.toggle('hidden', count === 0);
+      btn.innerHTML = '<i class="fas fa-filter mr-1"></i>清除全部篩選' + (count ? '（' + count + ' 欄）' : '');
+    }
+    function clearAllAccountHeaderFilters() {
+      if (!Object.keys(accountHeaderFilters).length) return;
+      accountHeaderFilters = {};
+      saveAccountHeaderFilters();
+      if (typeof window.__refreshAccountHeaderMarkers === 'function') window.__refreshAccountHeaderMarkers();
+      state.page = 1;
+      loadAccounts();
+    }
+    // ── Batch D 帳號篩選狀態結束 ──────────────────────────────────────
+
     function escapeHtml(value) {
       return String(value == null ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -464,6 +665,724 @@
       if (!response.ok || data.success === false) throw new Error(data.message || ('请求失败：' + response.status));
       return data;
     }
+
+    // ── Batch B：Database 雙 Tab（基礎資料庫 / 帳號密碼） ──────────────
+    let activeDatabaseTab = 'basic';
+    let accountsTabInitPromise = null;
+
+    function getInitialDatabaseTab() {
+      try {
+        return new URLSearchParams(window.location.search).get('tab') === 'accounts' ? 'accounts' : 'basic';
+      } catch (error) {
+        return 'basic';
+      }
+    }
+
+    function switchDatabaseTab(tab, options = {}) {
+      const next = tab === 'accounts' ? 'accounts' : 'basic';
+      activeDatabaseTab = next;
+      document.documentElement.dataset.dbTab = next;
+      const basicPanel = document.getElementById('databaseBasicPanel');
+      const accountsPanel = document.getElementById('databaseAccountsPanel');
+      if (basicPanel) basicPanel.classList.toggle('hidden', next !== 'basic');
+      if (accountsPanel) accountsPanel.classList.toggle('hidden', next !== 'accounts');
+      document.querySelectorAll('[data-database-tab]').forEach((button) => {
+        const selected = button.dataset.databaseTab === next;
+        button.setAttribute('aria-selected', selected ? 'true' : 'false');
+        button.tabIndex = selected ? 0 : -1;
+      });
+      if (options.updateUrl !== false) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('tab', next);
+          window.history.replaceState(null, '', url.toString());
+        } catch (error) { /* URL 更新失敗不影響切換本身 */ }
+      }
+      // 兩個面板都只在首次顯示時載入，之後切換保留既有狀態不重載。
+      if (next === 'basic') {
+        if (!basicMenuLoaded) loadBasicMenuOptions();
+      } else {
+        initAccountsTab();
+      }
+      return next;
+    }
+
+    function initAccountsTab() {
+      if (accountsTabInitPromise) return accountsTabInitPromise;
+      accountsTabInitPromise = (async () => {
+        // 表格模板初始化（第二段 script 提供）與 SuperAdmin 狀態、帳號列表
+        // 都延遲到首次切到「帳號密碼」才執行。
+        if (typeof window.__initDatabaseAccountsTable === 'function') window.__initDatabaseAccountsTable();
+        await loadSuperAdminStatus();
+        await loadAccounts();
+      })();
+      return accountsTabInitPromise;
+    }
+
+    function initDatabaseTabs() {
+      switchDatabaseTab(getInitialDatabaseTab(), { updateUrl: false });
+    }
+    // ── Batch B 雙 Tab 結束 ───────────────────────────────────────────
+
+    // ── Batch B：基礎資料庫（與管理菜單共用 /api/menu-options） ───────
+    const BASIC_MENU_GROUPS = [
+      { key: 'subscriptionNames', label: '訂閱名稱' },
+      { key: 'memberLevels', label: '會員級別' },
+      { key: 'users', label: '使用人' },
+      { key: 'subscriptionTypes', label: '訂閱類型' },
+      { key: 'categories', label: '分類標籤' }
+    ];
+    let basicMenuItems = [];
+    let basicMenuLoaded = false;
+    let basicMenuBusy = false;
+
+    function basicMenuGroupLabel(group) {
+      const found = BASIC_MENU_GROUPS.find((item) => item.key === group);
+      return found ? found.label : String(group || '');
+    }
+
+    // ── Batch D：基礎資料庫表版面狀態（與帳號 Tab 完全分離） ──────────
+    // 欄序/欄寬/排序/表頭篩選存獨立 key；操作欄固定最後，不可拖拽/篩選。
+    const BASIC_TABLE_STATE_KEY = 'databaseBasicTableStateV1';
+    const BASIC_TABLE_COLS = [
+      { id: 'group', label: '類別', width: 150 },
+      { id: 'value', label: '名稱', width: 320 },
+      { id: 'sortOrder', label: '排序', width: 90 },
+      { id: 'updatedAt', label: '最後修改時間', width: 190 },
+      { id: 'actions', label: '操作', width: 300 }
+    ];
+    const BASIC_DATA_COLS = BASIC_TABLE_COLS.filter((c) => c.id !== 'actions').map((c) => c.id);
+    const BASIC_COL_DEF = Object.fromEntries(BASIC_TABLE_COLS.map((c) => [c.id, c]));
+    let basicActiveSortCol = '';
+    let basicDragCol = '';
+    function defaultBasicTableState() {
+      return {
+        order: [...BASIC_DATA_COLS, 'actions'],
+        widths: Object.fromEntries(BASIC_TABLE_COLS.map((c) => [c.id, c.width])),
+        sort: { column: null, direction: 'none' },
+        filters: {}
+      };
+    }
+    function normalizeBasicTableState(raw) {
+      const d = defaultBasicTableState();
+      const seen = new Set();
+      const dataOrder = [];
+      (raw && Array.isArray(raw.order) ? raw.order : []).forEach((id) => {
+        if (BASIC_DATA_COLS.includes(id) && !seen.has(id)) { seen.add(id); dataOrder.push(id); }
+      });
+      BASIC_DATA_COLS.forEach((id) => { if (!seen.has(id)) dataOrder.push(id); });
+      const widths = { ...d.widths };
+      if (raw && raw.widths) BASIC_TABLE_COLS.forEach((c) => {
+        const n = Number(raw.widths[c.id]);
+        if (Number.isFinite(n)) widths[c.id] = Math.max(70, Math.min(700, n));
+      });
+      const sortColumn = raw && raw.sort && BASIC_DATA_COLS.includes(raw.sort.column) ? raw.sort.column : null;
+      const direction = raw && raw.sort && ['asc', 'desc'].includes(raw.sort.direction) ? raw.sort.direction : 'none';
+      const filters = {};
+      if (raw && raw.filters && typeof raw.filters === 'object' && !Array.isArray(raw.filters)) {
+        Object.entries(raw.filters).forEach(([col, values]) => {
+          if (BASIC_DATA_COLS.includes(col) && Array.isArray(values)) filters[col] = values.map((v) => String(v));
+        });
+      }
+      return { order: [...dataOrder, 'actions'], widths, sort: { column: direction === 'none' ? null : sortColumn, direction }, filters };
+    }
+    function loadBasicTableState() {
+      try { return normalizeBasicTableState(JSON.parse(localStorage.getItem(BASIC_TABLE_STATE_KEY) || 'null')); }
+      catch (error) { return defaultBasicTableState(); }
+    }
+    let basicTableState = loadBasicTableState();
+    function saveBasicTableState() {
+      try { localStorage.setItem(BASIC_TABLE_STATE_KEY, JSON.stringify(basicTableState)); } catch (error) { /* 忽略 */ }
+    }
+    function hasBasicHeaderFilter(col) {
+      return Object.prototype.hasOwnProperty.call(basicTableState.filters, col);
+    }
+    // 篩選值與顯示一致：類別用中文標籤、排序用組內序號、時間用顯示字串。
+    function basicFilterValue(item, col, groupIndexValue) {
+      if (col === 'group') return basicMenuGroupLabel(item.group);
+      if (col === 'value') return String(item.value || '');
+      if (col === 'sortOrder') return String((groupIndexValue || 0) + 1);
+      if (col === 'updatedAt') return item.updatedAt ? formatTime(item.updatedAt) : '—';
+      return '';
+    }
+    function basicGroupIndexMap() {
+      const index = new Map();
+      const size = new Map();
+      basicMenuItems.forEach((item) => {
+        const i = size.get(item.group) || 0;
+        index.set(item.group + '\u0000' + item.value, i);
+        size.set(item.group, i + 1);
+      });
+      return index;
+    }
+    function basicFacetValues(col) {
+      const groupIndex = basicGroupIndexMap();
+      const counts = new Map();
+      basicMenuItems.forEach((item) => {
+        const value = basicFilterValue(item, col, groupIndex.get(item.group + '\u0000' + item.value) || 0);
+        counts.set(value, (counts.get(value) || 0) + 1);
+      });
+      return [...counts.entries()]
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => (col === 'sortOrder'
+          ? Number(a.value) - Number(b.value)
+          : a.value.localeCompare(b.value, 'zh-Hans-CN', { numeric: true })));
+    }
+    function compareBasicTableValues(a, b, col, groupIndex) {
+      if (col === 'sortOrder') {
+        return ((groupIndex.get(a.group + '\u0000' + a.value) || 0) - (groupIndex.get(b.group + '\u0000' + b.value) || 0)) ||
+          basicMenuGroupLabel(a.group).localeCompare(basicMenuGroupLabel(b.group), 'zh-Hans-CN');
+      }
+      if (col === 'updatedAt') return (Date.parse(a.updatedAt || '') || 0) - (Date.parse(b.updatedAt || '') || 0);
+      const av = basicFilterValue(a, col, 0);
+      const bv = basicFilterValue(b, col, 0);
+      return av.localeCompare(bv, 'zh-Hans-CN', { numeric: true });
+    }
+    function ensureBasicHeaders() {
+      document.querySelectorAll('#basicMenuTable thead th[data-basic-col]').forEach((th) => {
+        const col = th.dataset.basicCol;
+        const def = BASIC_COL_DEF[col];
+        if (!def) return;
+        if (th.dataset.enhanced !== '1') {
+          th.dataset.enhanced = '1';
+          th.draggable = BASIC_DATA_COLS.includes(col);
+          const label = document.createElement('span');
+          label.className = 'db-header-label';
+          label.textContent = def.label;
+          th.textContent = '';
+          th.appendChild(label);
+          if (BASIC_DATA_COLS.includes(col)) {
+            th.title = '拖動調整欄位順序；雙擊自動排序；點擊右側箭頭設置排序與篩選';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'db-sort-btn';
+            btn.dataset.basicCol = col;
+            btn.draggable = false;
+            btn.setAttribute('aria-label', def.label + ' 排序與篩選設置');
+            btn.innerHTML = '<i class="fas fa-caret-down"></i>';
+            th.appendChild(btn);
+          }
+          const grip = document.createElement('span');
+          grip.className = 'db-resize-grip';
+          grip.dataset.basicCol = col;
+          th.appendChild(grip);
+        }
+        const active = basicTableState.sort.column === col && basicTableState.sort.direction !== 'none';
+        const filtered = hasBasicHeaderFilter(col);
+        th.classList.toggle('db-header-filtered', filtered);
+        const btn = th.querySelector('.db-sort-btn');
+        if (btn) {
+          btn.classList.toggle('active', !!active);
+          btn.classList.toggle('filtered', filtered);
+          btn.title = filtered ? '設置排序與篩選（當前欄已篩選）' : '設置排序與篩選';
+          btn.innerHTML = active
+            ? (basicTableState.sort.direction === 'asc' ? '<i class="fas fa-sort-up"></i>' : '<i class="fas fa-sort-down"></i>')
+            : '<i class="fas fa-caret-down"></i>';
+        }
+      });
+    }
+    function applyBasicLayout() {
+      const table = document.getElementById('basicMenuTable');
+      if (!table) return;
+      const head = table.tHead && table.tHead.rows[0];
+      if (head) {
+        const map = Object.fromEntries([...head.cells].map((c) => [c.dataset.basicCol, c]));
+        basicTableState.order.forEach((id) => { if (map[id]) head.appendChild(map[id]); });
+      }
+      [...(table.tBodies[0] ? table.tBodies[0].rows : [])].forEach((tr) => {
+        const map = Object.fromEntries([...tr.cells].map((c) => [c.dataset.basicCol, c]));
+        basicTableState.order.forEach((id) => { if (map[id]) tr.appendChild(map[id]); });
+      });
+      const desktop = window.innerWidth > 768;
+      basicTableState.order.forEach((id) => {
+        const w = Number(basicTableState.widths[id] || BASIC_COL_DEF[id].width);
+        table.querySelectorAll('[data-basic-col="' + id + '"]').forEach((el) => {
+          el.style.width = desktop ? w + 'px' : '';
+          el.style.minWidth = desktop ? w + 'px' : '';
+          el.style.maxWidth = desktop ? w + 'px' : '';
+        });
+      });
+    }
+    function updateBasicFilterUi() {
+      const btn = document.getElementById('basicClearHeaderFiltersBtn');
+      if (!btn) return;
+      const count = Object.keys(basicTableState.filters).length;
+      btn.classList.toggle('hidden', count === 0);
+      btn.innerHTML = '<i class="fas fa-filter mr-1"></i>清除全部篩選' + (count ? '（' + count + ' 欄）' : '');
+    }
+    function setBasicSort(col, direction) {
+      basicTableState.sort = direction === 'none' ? { column: null, direction: 'none' } : { column: col, direction };
+      saveBasicTableState();
+      renderBasicMenuItems();
+    }
+    function closeBasicSortMenu() {
+      const menu = document.getElementById('basicTableSortMenu');
+      if (menu) menu.remove();
+      basicActiveSortCol = '';
+    }
+    function openBasicSortMenu(btn) {
+      closeBasicSortMenu();
+      const col = btn.dataset.basicCol;
+      if (!BASIC_DATA_COLS.includes(col)) return;
+      basicActiveSortCol = col;
+      const menu = document.createElement('div');
+      menu.id = 'basicTableSortMenu';
+      menu.className = 'db-table-sort-menu';
+      menu.innerHTML = '<button type="button" data-basic-dir="asc"><i class="fas fa-sort-up mr-2"></i>升序</button>' +
+        '<button type="button" data-basic-dir="desc"><i class="fas fa-sort-down mr-2"></i>降序</button>' +
+        '<button type="button" data-basic-dir="none"><i class="fas fa-times mr-2"></i>清除排序</button>';
+      const section = document.createElement('div');
+      section.className = 'db-header-filter';
+      const title = document.createElement('div');
+      title.className = 'px-1 pb-1 text-xs font-semibold text-gray-500';
+      title.textContent = '篩選 · ' + BASIC_COL_DEF[col].label;
+      section.appendChild(title);
+      const search = document.createElement('input');
+      search.type = 'search';
+      search.className = 'db-header-filter-search';
+      search.placeholder = '搜尋篩選值…';
+      section.appendChild(search);
+      const valuesWrap = document.createElement('div');
+      valuesWrap.className = 'db-header-filter-values';
+      const facets = basicFacetValues(col);
+      const facetValues = facets.map((f) => f.value);
+      const selected = new Set(hasBasicHeaderFilter(col) ? basicTableState.filters[col] : facetValues);
+      const rows = facets.slice();
+      selected.forEach((value) => { if (!facetValues.includes(value)) rows.unshift({ value, count: 0 }); });
+      if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'px-2 py-3 text-xs text-gray-400';
+        empty.textContent = '當前欄沒有可篩選值';
+        valuesWrap.appendChild(empty);
+      } else {
+        rows.forEach(({ value, count }) => {
+          const label = document.createElement('label');
+          label.className = 'db-header-filter-value';
+          label.dataset.filterSearchText = (value || '(空白)').toLocaleLowerCase('zh-CN');
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.dataset.basicFilterValue = '1';
+          check.value = value;
+          check.checked = selected.has(value);
+          const span = document.createElement('span');
+          span.className = 'truncate';
+          span.textContent = value || '(空白)';
+          span.title = value || '(空白)';
+          const countEl = document.createElement('span');
+          countEl.className = 'db-header-filter-count';
+          countEl.textContent = String(count);
+          label.append(check, span, countEl);
+          valuesWrap.appendChild(label);
+        });
+      }
+      section.appendChild(valuesWrap);
+      const tools = document.createElement('div');
+      tools.className = 'db-header-filter-tools';
+      tools.innerHTML = '<button type="button" data-basic-filter-action="all">全選</button>' +
+        '<button type="button" data-basic-filter-action="none">全不選</button>' +
+        '<button type="button" data-basic-filter-action="clear">清除篩選</button>';
+      section.appendChild(tools);
+      const actions = document.createElement('div');
+      actions.className = 'db-header-filter-actions';
+      actions.innerHTML = '<button type="button" data-basic-filter-action="cancel" class="db-filter-cancel">取消</button>' +
+        '<button type="button" data-basic-filter-action="apply" class="db-filter-apply"><i class="fas fa-filter mr-1"></i>套用</button>';
+      section.appendChild(actions);
+      menu.appendChild(section);
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLocaleLowerCase('zh-CN');
+        valuesWrap.querySelectorAll('.db-header-filter-value').forEach((label) => {
+          label.style.display = !q || String(label.dataset.filterSearchText || '').includes(q) ? '' : 'none';
+        });
+      });
+      document.body.appendChild(menu);
+      const rect = btn.getBoundingClientRect();
+      menu.style.left = Math.min(window.innerWidth - 300, Math.max(8, rect.right - 290)) + 'px';
+      menu.style.top = Math.max(8, Math.min(window.innerHeight - Math.min(460, menu.scrollHeight || 460) - 8, rect.bottom + 5)) + 'px';
+    }
+    function handleBasicFilterAction(action) {
+      const menu = document.getElementById('basicTableSortMenu');
+      const col = basicActiveSortCol;
+      if (!menu || !col) return;
+      if (action === 'cancel') { closeBasicSortMenu(); return; }
+      const boxes = [...menu.querySelectorAll('input[data-basic-filter-value]')];
+      if (action === 'all') { boxes.forEach((box) => { box.checked = true; }); return; }
+      if (action === 'none') { boxes.forEach((box) => { box.checked = false; }); return; }
+      if (action === 'clear') {
+        delete basicTableState.filters[col];
+        saveBasicTableState();
+        closeBasicSortMenu();
+        renderBasicMenuItems();
+        return;
+      }
+      if (action === 'apply') {
+        const selectedValues = boxes.filter((box) => box.checked).map((box) => String(box.value));
+        const allValues = basicFacetValues(col).map((f) => f.value);
+        if (selectedValues.length === allValues.length && allValues.every((v) => selectedValues.includes(v))) {
+          delete basicTableState.filters[col];
+        } else {
+          basicTableState.filters[col] = selectedValues;
+        }
+        saveBasicTableState();
+        closeBasicSortMenu();
+        renderBasicMenuItems();
+      }
+    }
+    function clearAllBasicHeaderFilters() {
+      if (!Object.keys(basicTableState.filters).length) return;
+      basicTableState.filters = {};
+      saveBasicTableState();
+      renderBasicMenuItems();
+    }
+    let basicTableHeadersInitialized = false;
+    function initBasicTableHeaders() {
+      ensureBasicHeaders();
+      applyBasicLayout();
+      updateBasicFilterUi();
+      if (basicTableHeadersInitialized) return;
+      basicTableHeadersInitialized = true;
+      document.addEventListener('click', (event) => {
+        const sortBtn = event.target.closest('#basicMenuTable .db-sort-btn');
+        if (sortBtn) { event.preventDefault(); event.stopPropagation(); openBasicSortMenu(sortBtn); return; }
+        const dirBtn = event.target.closest('#basicTableSortMenu button[data-basic-dir]');
+        if (dirBtn && basicActiveSortCol) {
+          const col = basicActiveSortCol;
+          const dir = dirBtn.dataset.basicDir;
+          closeBasicSortMenu();
+          setBasicSort(col, dir);
+          return;
+        }
+        const filterBtn = event.target.closest('#basicTableSortMenu button[data-basic-filter-action]');
+        if (filterBtn) { handleBasicFilterAction(filterBtn.dataset.basicFilterAction); return; }
+        if (!event.target.closest('#basicTableSortMenu')) closeBasicSortMenu();
+      });
+      document.addEventListener('dblclick', (event) => {
+        const th = event.target.closest('#basicMenuTable thead th[data-basic-col]');
+        if (!th || event.target.closest('.db-sort-btn,.db-resize-grip')) return;
+        const col = th.dataset.basicCol;
+        if (!BASIC_DATA_COLS.includes(col)) return;
+        event.preventDefault();
+        const next = basicTableState.sort.column === col && basicTableState.sort.direction === 'asc' ? 'desc' : 'asc';
+        setBasicSort(col, next);
+      });
+      document.addEventListener('dragstart', (event) => {
+        const th = event.target.closest('#basicMenuTable thead th[data-basic-col]');
+        if (!th || event.target.closest('.db-resize-grip,.db-sort-btn')) return;
+        const col = th.dataset.basicCol;
+        if (!BASIC_DATA_COLS.includes(col)) { event.preventDefault(); return; }
+        basicDragCol = col;
+        th.classList.add('db-dragging');
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      document.addEventListener('dragover', (event) => {
+        const th = event.target.closest('#basicMenuTable thead th[data-basic-col]');
+        if (basicDragCol && th && BASIC_DATA_COLS.includes(th.dataset.basicCol)) event.preventDefault();
+      });
+      document.addEventListener('drop', (event) => {
+        const th = event.target.closest('#basicMenuTable thead th[data-basic-col]');
+        if (!basicDragCol || !th || !BASIC_DATA_COLS.includes(th.dataset.basicCol)) return;
+        event.preventDefault();
+        const target = th.dataset.basicCol;
+        if (target !== basicDragCol) {
+          const dataOrder = basicTableState.order.filter((x) => BASIC_DATA_COLS.includes(x) && x !== basicDragCol);
+          let idx = dataOrder.indexOf(target);
+          const rect = th.getBoundingClientRect();
+          if (event.clientX > rect.left + rect.width / 2) idx += 1;
+          dataOrder.splice(Math.max(0, idx), 0, basicDragCol);
+          basicTableState.order = [...dataOrder, 'actions'];
+          saveBasicTableState();
+          applyBasicLayout();
+          ensureBasicHeaders();
+        }
+        basicDragCol = '';
+      });
+      document.addEventListener('dragend', () => {
+        document.querySelectorAll('#basicMenuTable th.db-dragging').forEach((x) => x.classList.remove('db-dragging'));
+        basicDragCol = '';
+      });
+      document.addEventListener('mousedown', (event) => {
+        const grip = event.target.closest('#basicMenuTable .db-resize-grip');
+        if (!grip) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const col = grip.dataset.basicCol;
+        if (!col || !BASIC_COL_DEF[col]) return;
+        const startX = event.clientX;
+        const start = Number(basicTableState.widths[col] || BASIC_COL_DEF[col].width);
+        const move = (ev) => {
+          basicTableState.widths[col] = Math.max(70, Math.min(700, start + ev.clientX - startX));
+          applyBasicLayout();
+        };
+        const up = () => {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('mouseup', up);
+          saveBasicTableState();
+        };
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+      });
+    }
+    // ── Batch D 基礎資料庫表狀態結束 ──────────────────────────────────
+
+    function normalizeBasicMenuItems(data) {
+      let items = [];
+      if (data && Array.isArray(data.items)) {
+        items = data.items.map((item) => ({
+          group: String((item && item.group) || ''),
+          value: String((item && item.value) == null ? '' : item.value),
+          sortOrder: Number(item && item.sortOrder) || 0,
+          updatedAt: (item && item.updatedAt) || null
+        }));
+      } else if (data && data.menus && typeof data.menus === 'object') {
+        // 後端未回 items 時的 fallback：由 menus 陣列順序推導排序，時間未知。
+        BASIC_MENU_GROUPS.forEach(({ key }) => {
+          const values = Array.isArray(data.menus[key]) ? data.menus[key] : [];
+          values.forEach((value, index) => {
+            items.push({ group: key, value: String(value == null ? '' : value), sortOrder: index, updatedAt: null });
+          });
+        });
+      }
+      const groupOrder = new Map(BASIC_MENU_GROUPS.map((item, index) => [item.key, index]));
+      return items
+        .filter((item) => groupOrder.has(item.group) && item.value !== '')
+        .sort((a, b) =>
+          (groupOrder.get(a.group) - groupOrder.get(b.group)) ||
+          (a.sortOrder - b.sortOrder) ||
+          a.value.localeCompare(b.value));
+    }
+
+    function formatBasicMenuUpdatedAt(value) {
+      if (!value) return '—';
+      return formatTime(value);
+    }
+
+    function basicMenuGroupValues(group) {
+      return basicMenuItems.filter((item) => item.group === group).map((item) => item.value);
+    }
+
+    function renderBasicMenuItems() {
+      const body = document.getElementById('basicMenuBody');
+      const summary = document.getElementById('basicMenuSummary');
+      const filterEl = document.getElementById('basicMenuGroupFilter');
+      const searchEl = document.getElementById('basicMenuSearchInput');
+      const resetBtn = document.getElementById('basicMenuResetBtn');
+      if (!body) return;
+      const filterGroup = filterEl ? filterEl.value : 'all';
+      const keyword = searchEl ? searchEl.value.trim().toLowerCase() : '';
+      if (resetBtn) {
+        resetBtn.disabled = filterGroup === 'all' || basicMenuBusy;
+        resetBtn.title = filterGroup === 'all' ? '請先選擇要重置的類別' : '重置「' + basicMenuGroupLabel(filterGroup) + '」為預設值';
+      }
+      // 組內序號以完整組內順序計算，不受搜尋/篩選影響。
+      const groupIndex = new Map();
+      const groupSize = new Map();
+      basicMenuItems.forEach((item) => {
+        const index = groupSize.get(item.group) || 0;
+        groupIndex.set(item.group + '\u0000' + item.value, index);
+        groupSize.set(item.group, index + 1);
+      });
+      let visible = basicMenuItems.filter((item) => {
+        if (filterGroup !== 'all' && item.group !== filterGroup) return false;
+        const idx = groupIndex.get(item.group + '\u0000' + item.value) || 0;
+        for (const [col, selected] of Object.entries(basicTableState.filters)) {
+          if (Array.isArray(selected) && !selected.includes(basicFilterValue(item, col, idx))) return false;
+        }
+        if (!keyword) return true;
+        return item.value.toLowerCase().includes(keyword) ||
+          basicMenuGroupLabel(item.group).toLowerCase().includes(keyword);
+      });
+      if (basicTableState.sort.column && basicTableState.sort.direction !== 'none') {
+        const sortCol = basicTableState.sort.column;
+        const dir = basicTableState.sort.direction === 'desc' ? -1 : 1;
+        visible = visible.slice().sort((a, b) => compareBasicTableValues(a, b, sortCol, groupIndex) * dir);
+      }
+      if (summary) {
+        summary.textContent = '共 ' + basicMenuItems.length + ' 項' +
+          (visible.length !== basicMenuItems.length ? '，目前顯示 ' + visible.length + ' 項' : '');
+      }
+      ensureBasicHeaders();
+      updateBasicFilterUi();
+      if (!visible.length) {
+        body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-gray-500">' +
+          (basicMenuItems.length ? '沒有符合篩選或搜尋條件的項目' : '尚無基礎資料，可在上方新增') + '</td></tr>';
+        applyBasicLayout();
+        return;
+      }
+      body.innerHTML = visible.map((item) => {
+        const index = groupIndex.get(item.group + '\u0000' + item.value) || 0;
+        const size = groupSize.get(item.group) || 1;
+        const encodedGroup = escapeHtml(encodeURIComponent(item.group));
+        const encodedValue = escapeHtml(encodeURIComponent(item.value));
+        const actionBtn = (action, label, icon, extraClass, disabled) =>
+          '<button type="button" class="basic-menu-action ' + extraClass + ' disabled:opacity-40 disabled:cursor-not-allowed" data-basic-action="' + action +
+          '" data-basic-group="' + encodedGroup + '" data-basic-value="' + encodedValue + '"' + (disabled ? ' disabled' : '') +
+          '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>';
+        return '<tr class="hover:bg-gray-50">' +
+          '<td data-basic-col="group" data-label="類別" class="px-4 py-3 text-sm text-gray-700 whitespace-nowrap">' + escapeHtml(basicMenuGroupLabel(item.group)) + '</td>' +
+          '<td data-basic-col="value" data-label="名稱" class="px-4 py-3 text-sm font-medium text-gray-900 break-all">' + escapeHtml(item.value) + '</td>' +
+          '<td data-basic-col="sortOrder" data-label="排序" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + (index + 1) + '</td>' +
+          '<td data-basic-col="updatedAt" data-label="最後修改時間" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatBasicMenuUpdatedAt(item.updatedAt)) + '</td>' +
+          '<td data-basic-col="actions" data-label="操作" class="px-4 py-3 text-sm text-right whitespace-nowrap">' +
+            actionBtn('move-up', '上移', 'fa-arrow-up', 'text-gray-600 hover:text-gray-900 mr-3', basicMenuBusy || index === 0) +
+            actionBtn('move-down', '下移', 'fa-arrow-down', 'text-gray-600 hover:text-gray-900 mr-3', basicMenuBusy || index >= size - 1) +
+            actionBtn('rename', '改名', 'fa-edit', 'text-indigo-600 hover:text-indigo-800 mr-3', basicMenuBusy) +
+            actionBtn('delete', '刪除', 'fa-trash', 'text-red-600 hover:text-red-800', basicMenuBusy) +
+          '</td></tr>';
+      }).join('');
+      applyBasicLayout();
+    }
+
+    function applyBasicMenuData(data) {
+      basicMenuItems = normalizeBasicMenuItems(data);
+      basicMenuLoaded = true;
+      renderBasicMenuItems();
+    }
+
+    async function loadBasicMenuOptions() {
+      const body = document.getElementById('basicMenuBody');
+      if (body && !basicMenuLoaded) {
+        body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>';
+      }
+      try {
+        const data = await api('/api/menu-options');
+        applyBasicMenuData(data);
+      } catch (error) {
+        basicMenuLoaded = false;
+        if (body) {
+          body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
+        }
+        const summary = document.getElementById('basicMenuSummary');
+        if (summary) summary.textContent = '載入失敗';
+        showToast(error.message, 'error');
+      }
+    }
+
+    async function basicMenuWrite(request, successMessage) {
+      if (basicMenuBusy) return false;
+      basicMenuBusy = true;
+      renderBasicMenuItems();
+      try {
+        const data = await request();
+        if (data && (Array.isArray(data.items) || data.menus)) applyBasicMenuData(data);
+        else await loadBasicMenuOptions();
+        if (successMessage) showToast(successMessage, 'success');
+        return true;
+      } catch (error) {
+        showToast(error.message, 'error');
+        return false;
+      } finally {
+        basicMenuBusy = false;
+        renderBasicMenuItems();
+      }
+    }
+
+    async function addBasicMenuOption() {
+      const groupEl = document.getElementById('basicMenuAddGroup');
+      const nameEl = document.getElementById('basicMenuAddName');
+      const group = groupEl ? groupEl.value : '';
+      const name = nameEl ? nameEl.value.trim() : '';
+      if (!BASIC_MENU_GROUPS.some((item) => item.key === group)) { showToast('請選擇類別', 'error'); return; }
+      if (!name) { showToast('請輸入名稱', 'error'); if (nameEl) nameEl.focus(); return; }
+      const ok = await basicMenuWrite(() => api('/api/menu-options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group, name })
+      }), '已新增「' + name + '」');
+      if (ok) {
+        if (nameEl) nameEl.value = '';
+        const filterEl = document.getElementById('basicMenuGroupFilter');
+        if (filterEl && filterEl.value !== 'all' && filterEl.value !== group) {
+          filterEl.value = group;
+          renderBasicMenuItems();
+        }
+      }
+    }
+
+    async function renameBasicMenuOption(group, oldName) {
+      const input = prompt('請輸入「' + basicMenuGroupLabel(group) + '」的新名稱', oldName);
+      if (input === null) return;
+      const newName = input.trim();
+      if (!newName) { showToast('名稱不能為空', 'error'); return; }
+      if (newName === oldName) return;
+      await basicMenuWrite(() => api('/api/menu-options/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group, oldName, newName })
+      }), '已改名為「' + newName + '」');
+    }
+
+    async function deleteBasicMenuOption(group, name) {
+      if (!confirm('確定從「' + basicMenuGroupLabel(group) + '」刪除「' + name + '」嗎？\n已有訂閱記錄不會被刪除或修改。')) return;
+      await basicMenuWrite(() => api('/api/menu-options', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group, name })
+      }), '已刪除「' + name + '」');
+    }
+
+    async function moveBasicMenuOption(group, name, direction) {
+      const values = basicMenuGroupValues(group);
+      const index = values.indexOf(name);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= values.length) return;
+      const next = values.slice();
+      const tmp = next[index];
+      next[index] = next[target];
+      next[target] = tmp;
+      await basicMenuWrite(() => api('/api/menu-options/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group, values: next })
+      }), '');
+    }
+
+    async function resetBasicMenuGroup() {
+      const filterEl = document.getElementById('basicMenuGroupFilter');
+      const group = filterEl ? filterEl.value : 'all';
+      if (group === 'all' || !BASIC_MENU_GROUPS.some((item) => item.key === group)) {
+        showToast('請先選擇要重置的類別', 'error');
+        return;
+      }
+      if (!confirm('確定重置「' + basicMenuGroupLabel(group) + '」為預設值嗎？\n目前自訂項目會被預設列表取代，已有訂閱記錄不會被修改。')) return;
+      await basicMenuWrite(() => api('/api/menu-options/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group })
+      }), '已重置「' + basicMenuGroupLabel(group) + '」');
+    }
+    // ── Batch B 基礎資料庫結束 ────────────────────────────────────────
+
+    // ── Batch B：帳號類型全庫選項（combobox） ─────────────────────────
+    let accountTypesFromServer = false;
+    let knownAccountTypes = [];
+
+    function renderAccountTypeOptions(values) {
+      const datalist = document.getElementById('accountTypeOptions');
+      if (!datalist) return;
+      knownAccountTypes = [...new Set((values || []).map((value) => String(value || '').trim()).filter(Boolean))].sort();
+      datalist.innerHTML = knownAccountTypes.map((value) => '<option value="' + escapeHtml(value) + '"></option>').join('');
+    }
+
+    function pageAccountTypes() {
+      return [...new Set((databaseCurrentItems || []).map((item) => String(item.accountType || '').trim()).filter(Boolean))].sort();
+    }
+
+    async function loadAccountTypeOptions() {
+      try {
+        const data = await api('/api/accounts/types');
+        const serverTypes = Array.isArray(data.accountTypes) ? data.accountTypes : [];
+        accountTypesFromServer = true;
+        // 全庫值為主，併入當前頁值避免剛保存/編輯中的值不在選項內。
+        renderAccountTypeOptions([...serverTypes, ...pageAccountTypes()]);
+        return knownAccountTypes;
+      } catch (error) {
+        // 失敗保留頁內 fallback：已有選項不清空，空的才以當前頁值填充。
+        const datalist = document.getElementById('accountTypeOptions');
+        if (datalist && !datalist.innerHTML) renderAccountTypeOptions(pageAccountTypes());
+        return knownAccountTypes;
+      }
+    }
+    window.__refreshAccountTypeOptions = loadAccountTypeOptions;
+    // ── Batch B 帳號類型結束 ──────────────────────────────────────────
 
     function updateSuperAdminUi() {
       const badge = document.getElementById('superAdminStatusBadge');
@@ -557,12 +1476,13 @@
     }
 
     async function loadAccounts() {
-      bodyEl.innerHTML = '<tr><td colspan="12" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在加载...</td></tr>';
+      bodyEl.innerHTML = '<tr><td colspan="11" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在加载...</td></tr>';
       emptyEl.classList.add('hidden');
       try {
         const params = new URLSearchParams({ page: String(state.page), pageSize: String(state.pageSize), sortKey: state.sortKey || 'updatedAt', sortDir: state.sortDir || 'desc' });
         if (state.q) params.set('q', state.q);
-        if (state.filters) params.set('filters', JSON.stringify(state.filters));
+        const filtersParam = buildAccountFiltersParam();
+        if (filtersParam) params.set('filters', filtersParam);
         const data = await api('/api/accounts?' + params.toString());
         state.page = data.page || 1;
         state.totalPages = data.totalPages || 0;
@@ -574,7 +1494,7 @@
         renderPagination();
         if (superAdminState.unlocked) await revealVisiblePasswords(items);
       } catch (error) {
-        bodyEl.innerHTML = '<tr><td colspan="12" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
+        bodyEl.innerHTML = '<tr><td colspan="11" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
       }
     }
 
@@ -591,10 +1511,16 @@
       if (!items.length) {
         bodyEl.innerHTML = '';
         emptyEl.classList.remove('hidden');
-
+        // 已載入全庫帳號類型時不清空選項；未載入前維持原本頁內行為。
+        if (!accountTypesFromServer) renderAccountTypeOptions([]);
         return;
       }
       emptyEl.classList.add('hidden');
+      if (accountTypesFromServer) {
+        renderAccountTypeOptions([...knownAccountTypes, ...pageAccountTypes()]);
+      } else {
+        renderAccountTypeOptions(pageAccountTypes());
+      }
       bodyEl.innerHTML = items.map((item) => {
         const serial = escapeHtml(item.accountSerial);
         const encoded = encodeURIComponent(item.account);
@@ -604,9 +1530,9 @@
         return '<tr class="hover:bg-gray-50" data-account-key="' + encoded + '">' +
           '<td data-col="select" data-label="选择" class="px-3 py-4 text-center"><input type="checkbox" class="account-row-select form-checkbox h-4 w-4 text-indigo-600 rounded" data-account="' + encoded + '"></td>' +
           '<td data-col="accountSerial" data-editable="1" data-label="账号序号" class="db-cell-editable px-4 py-4 text-sm font-semibold text-gray-900 font-mono whitespace-nowrap">' + serial + '</td>' +
+          '<td data-col="ownership" data-editable="1" data-label="公/私" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.ownership || '') || '<span class="text-gray-400">—</span>') + '</td>' +
           '<td data-col="account" data-editable="1" data-label="账号" class="db-cell-editable px-4 py-4 text-sm text-gray-700 break-all min-w-48">' + escapeHtml(item.account) + legacyBadge + '</td>' +
           '<td data-col="realName" data-editable="1" data-label="实名人" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.realName) || '<span class="text-gray-400">—</span>') + '</td>' +
-          '<td data-col="ownerType" data-editable="1" data-label="公/私" class="db-cell-editable px-4 py-4 text-sm text-gray-700">'+escapeHtml(item.ownerType || '')+'</td>' +
           '<td data-col="accountType" data-editable="1" data-label="账号类型" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.accountType) || '<span class="text-gray-400">—</span>') + '</td>' +
           '<td data-col="tapnow" data-label="Tapnow 密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="tapnow:' + encoded + '">' + passwordStatusCell(item, 'tapnow', 'Tapnow') + '</td>' +
           '<td data-col="jimeng" data-label="即梦密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="jimeng:' + encoded + '">' + passwordStatusCell(item, 'jimeng', '即梦') + '</td>' +
@@ -690,29 +1616,30 @@
       document.getElementById('clearLegacyPasswordWrap').classList.add('hidden');
     }
 
-    let accountTypeValues = [];
-    let serialGeneration = 0;
-    async function loadAccountTypeValues(current = '') {
-      const data = await api('/api/accounts/types');
-      accountTypeValues = [...new Set([...(data.items || []), ...(current ? [current] : [])])];
-      const el = document.getElementById('accountType');
-      el.innerHTML = '<option value="">未设置</option>' + accountTypeValues.map(v => '<option value="'+escapeHtml(v)+'">'+escapeHtml(v)+'</option>').join('');
-      el.value = current;
-    }
-    async function refreshGeneratedSerial() {
-      if (document.getElementById('originalAccount').value) return;
-      const serial = document.getElementById('accountSerial'), token = ++serialGeneration;
-      serial.value = ''; serial.readOnly = true;
+    // 公/私與自動序號：新增時依預覽 API 填序號；手改後 autoSerial 標記失效，
+    // 切換公/私重新計算覆寫序號框。編輯時不觸發自動填寫、不重編序號。
+    let autoSerialValue = '';
+    async function fillAutoSerial() {
+      const ownership = document.getElementById('accountOwnership').value;
+      if (!ownership) return;
       try {
-        const data = await api('/api/accounts/next-serial?ownerType='+encodeURIComponent(document.getElementById('ownerType').value));
-        if (token === serialGeneration) serial.value = data.accountSerial;
-      } catch (error) { showToast(error.message, 'error'); }
+        const data = await api('/api/accounts/next-serial?ownership=' + encodeURIComponent(ownership));
+        if (data.accountSerial) {
+          autoSerialValue = data.accountSerial;
+          document.getElementById('accountSerial').value = data.accountSerial;
+        }
+      } catch (error) { console.warn('[Database] 自動序號預覽失敗:', error); }
     }
-    document.getElementById('ownerType').addEventListener('change', refreshGeneratedSerial);
-    async function openCreateModal() {
+
+    function openCreateModal() {
+      loadAccountTypeOptions();
       document.getElementById('modalTitle').textContent = '新增账号';
       document.getElementById('originalAccount').value = '';
+      document.getElementById('accountOwnershipUnclassified').classList.add('hidden');
+      document.getElementById('accountOwnership').value = '公司';
+      autoSerialValue = '';
       document.getElementById('accountSerial').value = '';
+      fillAutoSerial();
       document.getElementById('account').value = '';
       document.getElementById('realName').value = '';
       document.getElementById('accountType').value = '';
@@ -720,21 +1647,20 @@
       document.getElementById('modalError').classList.add('hidden');
       document.getElementById('accountModal').classList.remove('hidden');
       document.body.classList.add('overflow-hidden');
-      document.getElementById('ownerType').value = '公司';
-      await Promise.all([refreshGeneratedSerial(), loadAccountTypeValues()]).catch(e => showToast(e.message,'error'));
-      document.getElementById('account').focus();
+      document.getElementById('accountSerial').focus();
     }
 
     async function openEditModal(accountKey) {
+      loadAccountTypeOptions();
       try {
         const data = await api('/api/accounts/item?account=' + encodeURIComponent(accountKey));
         const item = data.account;
         document.getElementById('modalTitle').textContent = '编辑账号';
         document.getElementById('originalAccount').value = item.account;
+        document.getElementById('accountOwnershipUnclassified').classList.remove('hidden');
+        document.getElementById('accountOwnership').value = item.ownership || '';
+        autoSerialValue = '';
         document.getElementById('accountSerial').value = item.accountSerial;
-        document.getElementById('accountSerial').readOnly = false;
-        document.getElementById('ownerType').value = item.ownerType || '';
-        await loadAccountTypeValues(item.accountType || '');
         document.getElementById('account').value = item.account;
         document.getElementById('realName').value = item.realName || '';
         document.getElementById('accountType').value = item.accountType || '';
@@ -772,13 +1698,13 @@
       event.preventDefault();
       const originalAccount = document.getElementById('originalAccount').value.trim();
       const payload = {
-        ownerType: document.getElementById('ownerType').value,
-        autoSerial: !originalAccount,
         accountSerial: document.getElementById('accountSerial').value.trim(),
         account: document.getElementById('account').value.trim(),
         realName: document.getElementById('realName').value.trim(),
-        accountType: document.getElementById('accountType').value.trim()
+        accountType: document.getElementById('accountType').value.trim(),
+        ownership: document.getElementById('accountOwnership').value
       };
+      if (!originalAccount && autoSerialValue && payload.accountSerial === autoSerialValue) payload.autoSerial = true;
       const passwords = {};
       credentialDefs.forEach((def) => {
         const value = document.getElementById(def.inputId).value;
@@ -806,6 +1732,7 @@
           showToast(isEdit ? ('账号已更新，已同步 ' + (data.affectedSubscriptions || 0) + ' 条订阅') : '账号已新增', 'success');
         }
         await loadAccounts();
+        await loadAccountTypeOptions();
       } catch (error) {
         errorEl.textContent = error.message;
         errorEl.classList.remove('hidden');
@@ -1043,7 +1970,7 @@
         account: ['账号', '账户', '用户名', 'account'],
         realName: ['实名人', '实名认证人', 'realname'],
         accountType: ['账号类型', '账户类型', 'accounttype'],
-        ownerType: ['公/私','公私','归属','ownerType','ownertype'],
+        ownership: ['公/私', '公私', 'ownership'],
         tapnowPassword: ['Tapnow密码', 'tapnow密码', 'tapnowpassword'],
         jimengPassword: ['即梦密码', 'jimeng密码', 'jimengpassword'],
         wechatPassword: ['微信密码', 'wechat密码', 'wechatpassword'],
@@ -1063,7 +1990,7 @@
         mapping.account = 1;
         if (maxCols <= 3) mapping.legacyPassword = 2;
         else {
-          mapping.realName = 2; mapping.accountType = 3; mapping.tapnowPassword = 4; mapping.jimengPassword = 5; mapping.wechatPassword = 6; mapping.qqPassword = 7; if(maxCols>=9)mapping.ownerType=8;
+          mapping.realName = 2; mapping.accountType = 3; mapping.tapnowPassword = 4; mapping.jimengPassword = 5; mapping.wechatPassword = 6; mapping.qqPassword = 7;
         }
       }
 
@@ -1077,17 +2004,17 @@
           const account = String(item.cells[mapping.account] == null ? '' : item.cells[mapping.account]).trim();
           const realName = String(item.cells[mapping.realName] == null ? '' : item.cells[mapping.realName]).trim();
           const accountType = String(item.cells[mapping.accountType] == null ? '' : item.cells[mapping.accountType]).trim();
-          const ownerType = String(item.cells[mapping.ownerType] == null ? '' : item.cells[mapping.ownerType]).trim().replace('個人','个人');
+          const ownershipRaw = String(item.cells[mapping.ownership] == null ? '' : item.cells[mapping.ownership]).trim();
+          const ownership = ['公司', '个人'].includes(ownershipRaw) ? ownershipRaw : '';
           const tapnowPassword = String(item.cells[mapping.tapnowPassword] == null ? '' : item.cells[mapping.tapnowPassword]);
           const jimengPassword = String(item.cells[mapping.jimengPassword] == null ? '' : item.cells[mapping.jimengPassword]);
           const wechatPassword = String(item.cells[mapping.wechatPassword] == null ? '' : item.cells[mapping.wechatPassword]);
           const qqPassword = String(item.cells[mapping.qqPassword] == null ? '' : item.cells[mapping.qqPassword]);
           const legacyPassword = String(item.cells[mapping.legacyPassword] == null ? '' : item.cells[mapping.legacyPassword]);
           const errors = [];
-          if(ownerType && !['公司','个人'].includes(ownerType))errors.push('公/私只能填写公司或个人');
           if (!serial) errors.push('账号序号不能为空');
           if (!account) errors.push('账号不能为空');
-          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownerType, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword }, errors };
+          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownership, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword }, errors };
         });
 
       // 文件内部重复也在前端先拦截；全覆盖后端还会再次验证。
@@ -1119,6 +2046,7 @@
           `<td class="px-3 py-2 break-all">${escapeHtml(item.data.account)}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.realName || '') || '—'}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.accountType || '') || '—'}</td>` +
+          `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.ownership || '') || '—'}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.tapnowPassword ? '已填写' : blankPasswordLabel}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.jimengPassword ? '已填写' : blankPasswordLabel}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.wechatPassword ? '已填写' : blankPasswordLabel}</td>` +
@@ -1228,6 +2156,39 @@
       }
     }
 
+    document.querySelectorAll('[data-database-tab]').forEach((button) => {
+      button.addEventListener('click', () => switchDatabaseTab(button.dataset.databaseTab));
+      button.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const next = activeDatabaseTab === 'basic' ? 'accounts' : 'basic';
+        switchDatabaseTab(next);
+        const target = document.querySelector('[data-database-tab="' + next + '"]');
+        if (target) target.focus();
+      });
+    });
+    document.getElementById('basicMenuGroupFilter').addEventListener('change', (event) => {
+      if (event.target.value !== 'all') document.getElementById('basicMenuAddGroup').value = event.target.value;
+      renderBasicMenuItems();
+    });
+    document.getElementById('basicMenuSearchInput').addEventListener('input', renderBasicMenuItems);
+    document.getElementById('basicMenuAddBtn').addEventListener('click', addBasicMenuOption);
+    document.getElementById('basicMenuAddName').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); addBasicMenuOption(); }
+    });
+    document.getElementById('basicMenuResetBtn').addEventListener('click', resetBasicMenuGroup);
+    document.getElementById('basicClearHeaderFiltersBtn').addEventListener('click', clearAllBasicHeaderFilters);
+    document.addEventListener('DOMContentLoaded', initBasicTableHeaders);
+    document.getElementById('basicMenuBody').addEventListener('click', (event) => {
+      const button = event.target.closest('.basic-menu-action');
+      if (!button || button.disabled) return;
+      const group = decodeURIComponent(button.dataset.basicGroup || '');
+      const value = decodeURIComponent(button.dataset.basicValue || '');
+      if (button.dataset.basicAction === 'rename') renameBasicMenuOption(group, value);
+      else if (button.dataset.basicAction === 'delete') deleteBasicMenuOption(group, value);
+      else if (button.dataset.basicAction === 'move-up') moveBasicMenuOption(group, value, -1);
+      else if (button.dataset.basicAction === 'move-down') moveBasicMenuOption(group, value, 1);
+    });
     document.getElementById('superAdminModeBtn').addEventListener('click', toggleSuperAdminMode);
     document.getElementById('superAdminForm').addEventListener('submit', unlockSuperAdmin);
     document.getElementById('closeSuperAdminModal').addEventListener('click', closeSuperAdminModal);
@@ -1257,6 +2218,9 @@
     document.getElementById('closeModal').addEventListener('click', closeModal);
     document.getElementById('cancelModal').addEventListener('click', closeModal);
     document.getElementById('accountForm').addEventListener('submit', saveAccount);
+    document.getElementById('accountOwnership').addEventListener('change', () => {
+      if (!document.getElementById('originalAccount').value) fillAutoSerial();
+    });
     document.querySelectorAll('.toggle-credential').forEach((button) => {
       button.addEventListener('click', () => {
         const input = document.getElementById(button.dataset.target || '');
@@ -1269,6 +2233,8 @@
     document.getElementById('prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; loadAccounts(); } });
     document.getElementById('nextPage').addEventListener('click', () => { if (state.page < state.totalPages) { state.page++; loadAccounts(); } });
     document.getElementById('pageSize').addEventListener('change', (e) => { state.pageSize = Number(e.target.value) || 20; state.page = 1; loadAccounts(); });
+    document.getElementById('clearAccountHeaderFiltersBtn').addEventListener('click', clearAllAccountHeaderFilters);
+    updateAccountFilterUi();
     let searchTimer = null;
     document.getElementById('searchInput').addEventListener('input', (e) => {
       clearTimeout(searchTimer);
@@ -1288,19 +2254,18 @@
     });
     document.getElementById('accountModal').addEventListener('click', (e) => { if (e.target.id === 'accountModal') closeModal(); });
 
-    (async () => {
-      await loadSuperAdminStatus();
-      await loadAccounts();
-    })();
+    // 預設只載入基礎資料庫；帳號資料等首次切到「帳號密碼」才載入（見 initAccountsTab）。
+    // 等 DOMContentLoaded 確保第二段表格 script 已註冊模板初始化 hook。
+    document.addEventListener('DOMContentLoaded', () => { initDatabaseTabs(); });
   </script>
 <script>
 (function(){
   const COLS = [
     {id:'select',label:'选择',editable:false,sortable:false,width:58},
     {id:'accountSerial',label:'账号序号',editable:true,sortable:true,width:135},
+    {id:'ownership',label:'公/私',editable:true,sortable:true,width:100},
     {id:'account',label:'账号',editable:true,sortable:true,width:210},
     {id:'realName',label:'实名人',editable:true,sortable:true,width:120},
-    {id:'ownerType',label:'公/私',editable:true,sortable:true,width:100},
     {id:'accountType',label:'账号类型',editable:true,sortable:true,width:130},
     {id:'tapnow',label:'Tapnow 密码',editable:false,sortable:true,width:145},
     {id:'jimeng',label:'即梦密码',editable:false,sortable:true,width:135},
@@ -1312,13 +2277,12 @@
   const IDS=COLS.map(c=>c.id), DATA_IDS=COLS.filter(c=>!['select','actions'].includes(c.id)).map(c=>c.id), DEF=Object.fromEntries(COLS.map(c=>[c.id,c]));
   const LAYOUT_KEY='databaseTableLayoutV1', TEMPLATE_KEY='databaseTableTemplatesV1', TEMPLATE_API='/api/ui-preferences/table-templates/database', EDIT_KEY='databaseTablePendingEditsV1';
   let selectedAccounts=new Set();
-  let saving=false;
   let dragCol='';
   let activeSortCol='';
   let activeEditor=null;
   let cellAnchor=null, cellRange=null, selecting=false;
-  function defaultLayout(){return {order:['select',...DATA_IDS,'actions'],widths:Object.fromEntries(COLS.map(c=>[c.id,c.width])),sort:{column:'updatedAt',direction:'desc'},hidden:[],filters:{}};}
-  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id))dataOrder.push(id);});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'updatedAt';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'desc';return {order,widths,sort:{column:c,direction:dir},hidden:(raw?.hidden||[]).filter(id=>DATA_IDS.includes(id)),filters:Object.fromEntries(Object.entries(raw?.filters||{}).filter(([k,v])=>DATA_IDS.includes(k)&&Array.isArray(v)))};}
+  function defaultLayout(){return {order:['select',...DATA_IDS,'actions'],widths:Object.fromEntries(COLS.map(c=>[c.id,c.width])),sort:{column:'updatedAt',direction:'desc'}};}
+  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id)){if(id==='ownership'){const i=dataOrder.indexOf('accountSerial');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else dataOrder.push(id);}});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'updatedAt';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'desc';return {order,widths,sort:{column:c,direction:dir}};}
   function loadLayout(){try{return normalizeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY)||'null'));}catch(_){return defaultLayout();}}
   let layout=loadLayout();
   function saveLayout(){localStorage.setItem(LAYOUT_KEY,JSON.stringify(layout));}
@@ -1330,27 +2294,124 @@
   function itemFor(key){return (databaseCurrentItems||[]).find(x=>String(x.account)===String(key))||null;}
   function baseValue(item,col){if(!item)return ''; if(col==='updatedAt')return formatTime(item.updatedAt); if(['tapnow','jimeng','wechat','qq'].includes(col))return item.credentialStatus?.[col]?'已设置':'未设置'; return item[col]??'';}
   function effectiveValue(key,col){return edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)?edits[key][col]:baseValue(itemFor(key),col);}
-  function stageValue(key,col,value){const item=itemFor(key);if(!item||!DEF[col]?.editable)return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(col==='ownerType' && !['公司','个人',''].includes(next)){showToast('公/私只能填写公司或个人','error');return;}if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
-  function updateActionState(){const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=saving||!has;if(cancel)cancel.disabled=saving||!has;if(del)del.disabled=saving||selectedAccounts.size===0;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
-  function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=true;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`th[data-col="${id}"],td[data-col="${id}"]`).forEach(el=>{el.style.display=layout.hidden.includes(id)?'none':'';el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
-  function ensureHeaders(){document.querySelectorAll('#accountsTable thead th[data-col]').forEach(th=>{const col=th.dataset.col,def=DEF[col];if(!def)return;if(th.dataset.enhanced!=='1'){th.dataset.enhanced='1';th.draggable=DATA_IDS.includes(col);const label=document.createElement('span');label.className='db-header-label';label.textContent=def.label;th.textContent='';th.appendChild(label);if(def.sortable){th.title='双击自动排序；点击右侧箭头选择排序顺序';const btn=document.createElement('button');btn.type='button';btn.className='db-sort-btn';btn.dataset.col=col;btn.title='设置排序顺序';btn.setAttribute('aria-label',def.label+' 排序设置');btn.innerHTML='<i class="fas fa-caret-down"></i>';th.appendChild(btn);}const grip=document.createElement('span');grip.className='db-resize-grip';grip.dataset.col=col;th.appendChild(grip);}const active=layout.sort?.column===col&&layout.sort.direction!=='none';const btn=th.querySelector('.db-sort-btn');if(btn){btn.classList.toggle('active',!!active||Object.hasOwn(layout.filters,col));btn.title=Object.hasOwn(layout.filters,col)?'已筛选 · 排序/筛选':'排序/筛选';btn.innerHTML=active?(layout.sort.direction==='asc'?'<i class="fas fa-sort-up"></i>':'<i class="fas fa-sort-down"></i>'):'<i class="fas fa-caret-down"></i>';}});}
+  function stageValue(key,col,value){const item=itemFor(key);if(!item||!DEF[col]?.editable)return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
+  function updateActionState(){const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=!has;if(cancel)cancel.disabled=!has;if(del)del.disabled=selectedAccounts.size===0;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
+  function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=window.innerWidth>768;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`[data-col="${id}"]`).forEach(el=>{el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
+  function ensureHeaders(){document.querySelectorAll('#accountsTable thead th[data-col]').forEach(th=>{const col=th.dataset.col,def=DEF[col];if(!def)return;if(th.dataset.enhanced!=='1'){th.dataset.enhanced='1';th.draggable=DATA_IDS.includes(col);const label=document.createElement('span');label.className='db-header-label';label.textContent=def.label;th.textContent='';th.appendChild(label);if(def.sortable){th.title='双击自动排序；点击右侧箭头设置排序与筛选';const btn=document.createElement('button');btn.type='button';btn.className='db-sort-btn';btn.dataset.col=col;btn.title='设置排序与筛选';btn.setAttribute('aria-label',def.label+' 排序与筛选设置');btn.innerHTML='<i class="fas fa-caret-down"></i>';th.appendChild(btn);}const grip=document.createElement('span');grip.className='db-resize-grip';grip.dataset.col=col;th.appendChild(grip);}const active=layout.sort?.column===col&&layout.sort.direction!=='none';const filtered=hasAccountHeaderFilter(col);th.classList.toggle('db-header-filtered',filtered);const btn=th.querySelector('.db-sort-btn');if(btn){btn.classList.toggle('active',!!active);btn.classList.toggle('filtered',filtered);btn.title=filtered?'设置排序与筛选（当前列已筛选）':'设置排序与筛选';btn.innerHTML=active?(layout.sort.direction==='asc'?'<i class="fas fa-sort-up"></i>':'<i class="fas fa-sort-down"></i>'):'<i class="fas fa-caret-down"></i>';}});}
   function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.add('db-cell-editable');td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
   function enhance(){ensureHeaders();applyLayout();enhanceRows();}
-  async function openSortMenu(btn){closeSortMenu();activeSortCol=btn.dataset.col;const col=activeSortCol,rect=btn.getBoundingClientRect(),menu=document.createElement('div');menu.id='dbTableSortMenu';menu.className='db-table-sort-menu';menu.style.cssText='width:280px;max-height:80vh;overflow:auto;left:'+Math.max(8,Math.min(rect.left,innerWidth-295))+'px;top:'+Math.min(rect.bottom+5,innerHeight-440)+'px';menu.innerHTML='<button data-dir="asc">↑ 升序</button><button data-dir="desc">↓ 降序</button><button data-dir="none">清除排序</button><hr><input aria-label="搜索筛选值" placeholder="搜索筛选值" class="db-filter-search db-cell-editor"><div class="flex"><button data-all="1">全选</button><button data-all="0">全不选</button></div><div class="db-filter-values" style="max-height:200px;overflow:auto">读取全库选项…</div><button data-apply>应用筛选</button><button data-clear>清除该栏筛选</button>';document.body.append(menu);let values=[],chosen=new Set(layout.filters[col]||[]),search='';const list=menu.querySelector('.db-filter-values');function draw(){list.innerHTML='';values.filter(v=>v.toLowerCase().includes(search)).forEach(v=>{const label=document.createElement('label');label.style.cssText='display:flex;gap:8px;padding:6px';const cb=document.createElement('input');cb.type='checkbox';cb.checked=chosen.has(v);cb.addEventListener('change',()=>cb.checked?chosen.add(v):chosen.delete(v));label.append(cb,document.createTextNode(v||'(空白)'));list.append(label);});}menu.querySelector('input').oninput=e=>{search=e.target.value.toLowerCase();draw();};menu.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{values.filter(v=>v.toLowerCase().includes(search)).forEach(v=>b.dataset.all==='1'?chosen.add(v):chosen.delete(v));draw();});menu.querySelector('[data-apply]').onclick=()=>{layout.filters[col]=[...chosen];state.filters=layout.filters;saveLayout();state.page=1;closeSortMenu();loadAccounts();};menu.querySelector('[data-clear]').onclick=()=>{delete layout.filters[col];state.filters=layout.filters;saveLayout();state.page=1;closeSortMenu();loadAccounts();};try{const data=await api('/api/accounts/options');const items=data.accounts||data.items||[];values=[...new Set(items.map(x=>['tapnow','jimeng','wechat','qq'].includes(col)?(x.credentialStatus?.[col]?'已设置':'未设置'):String(x[col]??'')))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));if(!Object.hasOwn(layout.filters,col))chosen=new Set(values);draw();}catch(e){list.textContent=e.message;menu.querySelector('[data-apply]').disabled=true;}}
+  // Batch D：表頭下拉 = 升序/降序/清除排序 + 後端 facets 篩選（選擇/操作欄無此按鈕）。
+  async function openSortMenu(btn){
+    closeSortMenu();
+    const col=btn.dataset.col;
+    if(!ACCOUNT_FILTER_FIELDS.includes(col))return;
+    activeSortCol=col;
+    const menu=document.createElement('div');
+    menu.id='dbTableSortMenu';menu.className='db-table-sort-menu';
+    menu.innerHTML='<button type="button" data-dir="asc"><i class="fas fa-sort-up mr-2"></i>升序</button><button type="button" data-dir="desc"><i class="fas fa-sort-down mr-2"></i>降序</button><button type="button" data-dir="none"><i class="fas fa-times mr-2"></i>清除排序</button>';
+    const section=document.createElement('div');section.className='db-header-filter';
+    const title=document.createElement('div');title.className='px-1 pb-1 text-xs font-semibold text-gray-500';
+    title.textContent='篩選 · '+(DEF[col]?.label||col);section.appendChild(title);
+    const search=document.createElement('input');search.type='search';search.className='db-header-filter-search';
+    search.placeholder='搜尋篩選值…';search.dataset.headerFilterSearch='1';section.appendChild(search);
+    const valuesWrap=document.createElement('div');valuesWrap.className='db-header-filter-values';
+    valuesWrap.innerHTML='<div class="px-2 py-3 text-xs text-gray-400"><i class="fas fa-spinner fa-spin mr-1"></i>正在載入篩選值…</div>';
+    section.appendChild(valuesWrap);
+    const tools=document.createElement('div');tools.className='db-header-filter-tools';
+    tools.innerHTML='<button type="button" data-filter-action="all">全選</button><button type="button" data-filter-action="none">全不選</button><button type="button" data-filter-action="clear">清除篩選</button>';
+    section.appendChild(tools);
+    const actions=document.createElement('div');actions.className='db-header-filter-actions';
+    actions.innerHTML='<button type="button" data-filter-action="cancel" class="db-filter-cancel">取消</button><button type="button" data-filter-action="apply" class="db-filter-apply" disabled><i class="fas fa-filter mr-1"></i>套用</button>';
+    section.appendChild(actions);
+    menu.appendChild(section);
+    search.addEventListener('input',()=>{
+      const q=search.value.trim().toLocaleLowerCase('zh-CN');
+      valuesWrap.querySelectorAll('.db-header-filter-value').forEach((label)=>{
+        label.style.display=!q||String(label.dataset.filterSearchText||'').includes(q)?'':'none';
+      });
+    });
+    document.body.appendChild(menu);
+    const rect=btn.getBoundingClientRect();
+    menu.style.left=Math.min(window.innerWidth-300,Math.max(8,rect.right-290))+'px';
+    menu.style.top=Math.max(8,Math.min(window.innerHeight-Math.min(460,menu.scrollHeight||460)-8,rect.bottom+5))+'px';
+    // facets 帶當前 q 與其他欄 filters（不帶本欄，否則看不到未選值）。
+    try{
+      const facetParams=new URLSearchParams({field:col});
+      if(state.q)facetParams.set('q',state.q);
+      const otherFilters=buildAccountFiltersParam(col);
+      if(otherFilters)facetParams.set('filters',otherFilters);
+      const data=await api('/api/accounts/facets?'+facetParams.toString());
+      if(!document.body.contains(menu)||activeSortCol!==col)return;
+      const facets=(Array.isArray(data.values)?data.values:[]).map((item)=>({value:String(item&&item.value!=null?item.value:''),count:Number(item&&item.count)||0}));
+      menu.dataset.facetValues=JSON.stringify(facets.map((f)=>f.value));
+      const facetValues=facets.map((f)=>f.value);
+      const selected=new Set(hasAccountHeaderFilter(col)?accountHeaderFilters[col]:facetValues);
+      const rows=facets.slice();
+      selected.forEach((value)=>{if(!facetValues.includes(value))rows.unshift({value,count:0});});
+      valuesWrap.innerHTML='';
+      if(!rows.length){
+        const empty=document.createElement('div');empty.className='px-2 py-3 text-xs text-gray-400';
+        empty.textContent='當前欄沒有可篩選值';valuesWrap.appendChild(empty);
+      }else{
+        rows.forEach(({value,count})=>{
+          const label=document.createElement('label');label.className='db-header-filter-value';
+          label.dataset.filterSearchText=(value||'(空白)').toLocaleLowerCase('zh-CN');
+          const check=document.createElement('input');check.type='checkbox';
+          check.dataset.headerFilterValue='1';check.value=value;check.checked=selected.has(value);
+          const span=document.createElement('span');span.className='truncate';
+          span.textContent=value||'(空白)';span.title=value||'(空白)';
+          const countEl=document.createElement('span');countEl.className='db-header-filter-count';
+          countEl.textContent=String(count);
+          label.append(check,span,countEl);valuesWrap.appendChild(label);
+        });
+      }
+      const applyBtn=menu.querySelector('button[data-filter-action="apply"]');
+      if(applyBtn)applyBtn.disabled=false;
+      menu.style.top=Math.max(8,Math.min(window.innerHeight-Math.min(460,menu.scrollHeight||460)-8,rect.bottom+5))+'px';
+    }catch(error){
+      if(!document.body.contains(menu)||activeSortCol!==col)return;
+      valuesWrap.innerHTML='';
+      const failed=document.createElement('div');failed.className='px-2 py-3 text-xs text-red-500';
+      failed.textContent='篩選值載入失敗：'+(error.message||'請求異常');
+      valuesWrap.appendChild(failed);
+    }
+  }
+  function handleAccountFilterAction(action){
+    const menu=document.getElementById('dbTableSortMenu');
+    const col=activeSortCol;
+    if(!menu||!col)return;
+    if(action==='cancel'){closeSortMenu();return;}
+    const boxes=[...menu.querySelectorAll('input[data-header-filter-value]')];
+    if(action==='all'){boxes.forEach((box)=>{box.checked=true;});return;}
+    if(action==='none'){boxes.forEach((box)=>{box.checked=false;});return;}
+    if(action==='clear'){
+      delete accountHeaderFilters[col];saveAccountHeaderFilters();closeSortMenu();ensureHeaders();
+      state.page=1;loadAccounts();return;
+    }
+    if(action==='apply'){
+      const selectedValues=boxes.filter((box)=>box.checked).map((box)=>String(box.value));
+      let allValues=[];
+      try{allValues=JSON.parse(menu.dataset.facetValues||'[]');}catch(_){allValues=[];}
+      if(selectedValues.length===allValues.length&&allValues.every((v)=>selectedValues.includes(String(v))))delete accountHeaderFilters[col];
+      else accountHeaderFilters[col]=selectedValues;
+      saveAccountHeaderFilters();closeSortMenu();ensureHeaders();
+      state.page=1;loadAccounts();
+    }
+  }
   function closeSortMenu(){document.getElementById('dbTableSortMenu')?.remove();activeSortCol='';}
   function setSort(col,dir){layout.sort={column:col,direction:dir};saveLayout();state.sortKey=dir==='none'?'updatedAt':col;state.sortDir=dir==='none'?'desc':dir;state.page=1;loadAccounts();}
   function startResize(e){e.preventDefault();e.stopPropagation();const grip=e.target.closest('.db-resize-grip');const col=grip?.dataset.col;if(!col)return;const startX=e.clientX,start=Number(layout.widths[col]||DEF[col].width);function move(ev){layout.widths[col]=Math.max(col==='select'?44:70,Math.min(700,start+ev.clientX-startX));applyLayout();}function up(){document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);saveLayout();}document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);}
-  async function beginEdit(td){if(saving||!td||td.querySelector('.db-cell-editor')||!DEF[td.dataset.col]?.editable)return;commitEditor();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),col=td.dataset.col;const input=document.createElement(['ownerType','accountType'].includes(col)?'select':'input');if(col==='accountType'){try{await loadAccountTypeValues();}catch(e){showToast(e.message,'error');return;}}if(input.tagName==='SELECT'){const values=col==='ownerType'?['公司','个人']:['',...accountTypeValues];const current=String(effectiveValue(key,col)||'');if(!values.includes(current))values.unshift(current);input.innerHTML=values.map(v=>'<option value="'+escapeHtml(v)+'">'+escapeHtml(v||'未设置')+'</option>').join('');}else input.type='text';input.className='db-cell-editor';input.value=String(effectiveValue(key,col)||'');td.textContent='';td.appendChild(input);activeEditor={td,input,key,col,initial:input.value};input.addEventListener('input',()=>stageValue(key,col,input.value));input.addEventListener('change',()=>stageValue(key,col,input.value));input.focus();input.select?.();}
+  function beginEdit(td){if(!td||td.querySelector('.db-cell-editor')||!DEF[td.dataset.col]?.editable)return;commitEditor();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),col=td.dataset.col;const input=document.createElement('input');input.type='text';input.className='db-cell-editor';input.value=String(effectiveValue(key,col)||'');td.textContent='';td.appendChild(input);activeEditor={td,input,key,col,initial:input.value};input.focus();input.select();}
   function commitEditor(){if(!activeEditor)return true;const {td,input,key,col,initial}=activeEditor;activeEditor=null;const val=input.value.trim();stageValue(key,col,val);td.textContent=val||'—';return true;}
   function cancelEditor(){if(!activeEditor)return;const {td,key,col}=activeEditor;activeEditor=null;const val=effectiveValue(key,col);td.textContent=val===''?'—':String(val);}
-  async function saveAllEdits(){if(saving)return;commitEditor();const submitted=JSON.parse(JSON.stringify(edits)),keys=Object.keys(submitted);if(!keys.length)return;saving=true;updateActionState();let ok=0;const errors=[];try{for(const key of keys){try{const fetched=await api('/api/accounts/item?account='+encodeURIComponent(key));const item=fetched.account;if(!item)throw new Error('账号不存在');const row=submitted[key];const payload=Object.fromEntries(['accountSerial','account','realName','accountType','ownerType'].map(k=>[k,Object.hasOwn(row,k)?row[k]:(item[k]||'')]));const data=await api('/api/accounts/item?account='+encodeURIComponent(key),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});for(const [field,value] of Object.entries(row)){if(String(data.account?.[field]??'')!==String(value))throw new Error('保存值不一致：'+field);}delete edits[key];if(selectedAccounts.delete(key))selectedAccounts.add(String(data.account.account));ok++;}catch(e){errors.push(key+'：'+e.message);}}}finally{saving=false;saveEdits();await loadAccounts();updateActionState();}showToast('已保存 '+ok+' 条'+(errors.length?'；失败 '+errors.length+' 条：'+errors.slice(0,2).join('；'):''),errors.length?'error':'success');}
-  function cancelAllEdits(){if(saving)return;cancelEditor();edits={};saveEdits();cellRange=null;cellAnchor=null;loadAccounts();showToast('已还原编辑前内容，并清除所有暂存修改','info');}
-  function cellCoords(td){const tr=td.closest('tr[data-account-key]');const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')];const editable=layout.order.filter(id=>DEF[id]?.editable&&!layout.hidden.includes(id));return {r:rows.indexOf(tr),c:editable.indexOf(td.dataset.col),rows,editable};}
+  async function saveAllEdits(){commitEditor();const keys=Object.keys(edits);if(!keys.length)return;const btn=document.getElementById('saveDatabaseTableEditsBtn');const old=btn?.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>保存中...';}let ok=0,fail=0;const msgs=[];for(const key of keys){let item=itemFor(key);try{if(!item){const fetched=await api('/api/accounts/item?account='+encodeURIComponent(key));item=fetched.account||null;}if(!item)throw new Error('账号记录不存在');const row=edits[key]||{};const payload={accountSerial:Object.prototype.hasOwnProperty.call(row,'accountSerial')?row.accountSerial:item.accountSerial,account:Object.prototype.hasOwnProperty.call(row,'account')?row.account:item.account,realName:Object.prototype.hasOwnProperty.call(row,'realName')?row.realName:item.realName,accountType:Object.prototype.hasOwnProperty.call(row,'accountType')?row.accountType:item.accountType,ownership:Object.prototype.hasOwnProperty.call(row,'ownership')?row.ownership:(item.ownership||'')};const data=await api('/api/accounts/item?account='+encodeURIComponent(key),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(data.success===false)throw new Error(data.message||'保存失败');delete edits[key];ok++;}catch(err){fail++;msgs.push(`${key}：${err.message||'保存失败'}`);}}saveEdits();if(btn)btn.innerHTML=old;if(ok)showToast(`已保存 ${ok} 条账号资料${fail?`，${fail} 条失败`:''}`,fail?'error':'success');else if(fail)showToast('保存失败：'+msgs.slice(0,2).join('；'),'error');await loadAccounts();if(window.__refreshAccountTypeOptions)await window.__refreshAccountTypeOptions();}
+  function cancelAllEdits(){cancelEditor();edits={};saveEdits();cellRange=null;cellAnchor=null;loadAccounts();showToast('已还原编辑前内容，并清除所有暂存修改','info');}
+  function cellCoords(td){const tr=td.closest('tr[data-account-key]');const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')];const editable=layout.order.filter(id=>DEF[id]?.editable);return {r:rows.indexOf(tr),c:editable.indexOf(td.dataset.col),rows,editable};}
   function selectRange(td,extend){const x=cellCoords(td);if(x.r<0||x.c<0)return;if(!extend||!cellAnchor)cellAnchor={r:x.r,c:x.c};cellRange={r1:Math.min(cellAnchor.r,x.r),r2:Math.max(cellAnchor.r,x.r),c1:Math.min(cellAnchor.c,x.c),c2:Math.max(cellAnchor.c,x.c)};applyCellSelection();}
-  function applyCellSelection(){document.querySelectorAll('#accountsBody td.db-cell-selected,#accountsBody td.db-cell-anchor').forEach(td=>td.classList.remove('db-cell-selected','db-cell-anchor'));if(!cellRange)return;const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable&&!layout.hidden.includes(id));for(let r=cellRange.r1;r<=cellRange.r2;r++){for(let c=cellRange.c1;c<=cellRange.c2;c++){const td=rows[r]?.querySelector(`td[data-col="${editable[c]}"]`);if(td)td.classList.add('db-cell-selected');}}const a=rows[cellAnchor?.r]?.querySelector(`td[data-col="${editable[cellAnchor?.c]}"]`);if(a)a.classList.add('db-cell-anchor');}
-  function clipboardText(){if(!cellRange)return '';const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable&&!layout.hidden.includes(id)),out=[];for(let r=cellRange.r1;r<=cellRange.r2;r++){const key=decodeKey(rows[r]);const vals=[];for(let c=cellRange.c1;c<=cellRange.c2;c++)vals.push(String(effectiveValue(key,editable[c])??''));out.push(vals.join('\t'));}return out.join('\n');}
+  function applyCellSelection(){document.querySelectorAll('#accountsBody td.db-cell-selected,#accountsBody td.db-cell-anchor').forEach(td=>td.classList.remove('db-cell-selected','db-cell-anchor'));if(!cellRange)return;const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable);for(let r=cellRange.r1;r<=cellRange.r2;r++){for(let c=cellRange.c1;c<=cellRange.c2;c++){const td=rows[r]?.querySelector(`td[data-col="${editable[c]}"]`);if(td)td.classList.add('db-cell-selected');}}const a=rows[cellAnchor?.r]?.querySelector(`td[data-col="${editable[cellAnchor?.c]}"]`);if(a)a.classList.add('db-cell-anchor');}
+  function clipboardText(){if(!cellRange)return '';const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable),out=[];for(let r=cellRange.r1;r<=cellRange.r2;r++){const key=decodeKey(rows[r]);const vals=[];for(let c=cellRange.c1;c<=cellRange.c2;c++)vals.push(String(effectiveValue(key,editable[c])??''));out.push(vals.join('\t'));}return out.join('\n');}
   function parseMatrix(text){return String(text??'').replace(/\r/g,'').split('\n').filter((x,i,a)=>!(i===a.length-1&&x==='')).map(x=>x.split('\t'));}
-  function pasteMatrix(matrix){if(saving||!cellRange||!matrix.length)return;const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable&&!layout.hidden.includes(id));const one=matrix.length===1&&matrix[0].length===1;for(let r=cellRange.r1;r<=(one?cellRange.r2:Math.min(rows.length-1,cellRange.r1+matrix.length-1));r++){for(let c=cellRange.c1;c<=(one?cellRange.c2:Math.min(editable.length-1,cellRange.c1+(matrix[r-cellRange.r1]?.length||0)-1));c++){const value=one?matrix[0][0]:(matrix[r-cellRange.r1]?.[c-cellRange.c1]??'');const key=decodeKey(rows[r]);stageValue(key,editable[c],value);}}enhanceRows();}
+  function pasteMatrix(matrix){if(!cellRange||!matrix.length)return;const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')],editable=layout.order.filter(id=>DEF[id]?.editable);const one=matrix.length===1&&matrix[0].length===1;for(let r=cellRange.r1;r<=(one?cellRange.r2:Math.min(rows.length-1,cellRange.r1+matrix.length-1));r++){for(let c=cellRange.c1;c<=(one?cellRange.c2:Math.min(editable.length-1,cellRange.c1+(matrix[r-cellRange.r1]?.length||0)-1));c++){const value=one?matrix[0][0]:(matrix[r-cellRange.r1]?.[c-cellRange.c1]??'');const key=decodeKey(rows[r]);stageValue(key,editable[c],value);}}enhanceRows();}
   function normalizeTemplateList(list){const out=[],seen=new Set();(Array.isArray(list)?list:[]).forEach(raw=>{if(!raw||typeof raw!=='object'||out.length>=5)return;const name=String(raw.name||'').trim();if(!name)return;const key=name.toLowerCase();if(seen.has(key))return;seen.add(key);out.push({id:String(raw.id||('dbtpl_'+Date.now().toString(36)+'_'+out.length)),name,layout:raw.layout&&typeof raw.layout==='object'?raw.layout:{},updatedAt:String(raw.updatedAt||'')||new Date().toISOString()});});return out;}
   function loadTemplates(){try{return normalizeTemplateList(JSON.parse(localStorage.getItem(TEMPLATE_KEY)||'[]'));}catch(_){return [];}}
   function saveTemplatesLocal(x){const safe=normalizeTemplateList(x);localStorage.setItem(TEMPLATE_KEY,JSON.stringify(safe));return safe;}
@@ -1358,11 +2419,11 @@
   function saveTemplates(x){const safe=saveTemplatesLocal(x);persistTemplatesToServer(safe).catch(err=>console.warn('[Database显示模板] 云端同步失败，已保留本地副本:',err));return safe;}
   function mergeTemplateLists(localList,remoteList){const byName=new Map();[...normalizeTemplateList(remoteList),...normalizeTemplateList(localList)].forEach(item=>{const key=item.name.toLowerCase(),prev=byName.get(key);if(!prev){byName.set(key,item);return;}const a=Date.parse(prev.updatedAt||'')||0,b=Date.parse(item.updatedAt||'')||0;if(b>a)byName.set(key,item);});return normalizeTemplateList([...byName.values()].sort((a,b)=>(Date.parse(b.updatedAt||'')||0)-(Date.parse(a.updatedAt||'')||0)));}
   async function syncTemplatesWithServer(){const local=loadTemplates();try{const data=await api(TEMPLATE_API,{cache:'no-store'});const remote=normalizeTemplateList(data.templates||[]),merged=mergeTemplateLists(local,remote);saveTemplatesLocal(merged);refreshTemplates();if(JSON.stringify(merged)!==JSON.stringify(remote))await persistTemplatesToServer(merged);}catch(err){console.warn('[Database显示模板] 云端读取失败，继续使用本地模板:',err);refreshTemplates();}}
-  function refreshTemplates(selected=''){const sel=document.getElementById('databaseTableTemplateSelect');if(!sel)return;const list=loadTemplates();sel.innerHTML='<option value="">显示模板</option><option value="__default__">默认模板</option>'+list.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');sel.value=selected;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=!sel.value||sel.value==='__default__';}
-  async function saveTemplate(){const name=prompt('请输入显示模板名称（最多保存 5 个）');if(name===null)return;const n=name.trim();if(!n)return showToast('模板名称不能为空','error');const list=loadTemplates(),ex=list.find(x=>x.name===n);if(ex&&!confirm(`已存在模板“${n}”，是否覆盖？`))return;if(!ex&&list.length>=5)return showToast('最多只能保存 5 个显示模板','error');const item=ex||{id:window.newWorkflowOperationId(),name:n};item.layout=JSON.parse(JSON.stringify(layout));item.updatedAt=new Date().toISOString();if(!ex)list.push(item);try{await persistTemplatesToServer(list);refreshTemplates(item.id);showToast('显示模板已保存到数据库','success');}catch(e){showToast('模板未保存到服务器：'+e.message,'error');}}
-  function applyTemplate(id){if(id==='__default__'){resetLayout();refreshTemplates(id);return;}if(!id){document.getElementById('deleteDatabaseTableTemplateBtn').disabled=true;return;}const item=loadTemplates().find(x=>x.id===id);if(!item)return;layout=normalizeLayout(item.layout);state.filters=layout.filters;saveLayout();state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;state.page=1;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=false;loadAccounts();}
-  async function deleteTemplate(){const id=document.getElementById('databaseTableTemplateSelect')?.value;if(!id||id==='__default__')return;const list=loadTemplates(),item=list.find(x=>x.id===id);if(!item||!confirm(`确定删除显示模板“${item.name}”吗？`))return;try{await persistTemplatesToServer(list.filter(x=>x.id!==id));refreshTemplates();showToast('显示模板已删除','success');}catch(e){showToast('模板删除失败：'+e.message,'error');}}
-  function resetLayout(){layout=defaultLayout();state.filters={};saveLayout();state.sortKey='updatedAt';state.sortDir='desc';state.page=1;loadAccounts();showToast('已恢复 Database 默认 Layout','success');}
+  function refreshTemplates(selected=''){const sel=document.getElementById('databaseTableTemplateSelect');if(!sel)return;const list=loadTemplates();sel.innerHTML='<option value="">显示模板</option>'+list.map(x=>`<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');sel.value=selected;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=!sel.value;}
+  function saveTemplate(){const name=prompt('请输入显示模板名称（最多保存 5 个）');if(name===null)return;const n=name.trim();if(!n)return showToast('模板名称不能为空','error');const list=loadTemplates(),ex=list.find(x=>x.name===n);if(ex){if(!confirm(`已存在模板“${n}”，是否覆盖？`))return;ex.layout=JSON.parse(JSON.stringify(layout));ex.updatedAt=new Date().toISOString();saveTemplates(list);refreshTemplates(ex.id);return showToast('显示模板已更新','success');}if(list.length>=5)return showToast('最多只能保存 5 个显示模板','error');const item={id:'dbtpl_'+Date.now().toString(36),name:n,layout:JSON.parse(JSON.stringify(layout)),updatedAt:new Date().toISOString()};list.push(item);saveTemplates(list);refreshTemplates(item.id);showToast('显示模板已保存','success');}
+  function applyTemplate(id){if(!id){document.getElementById('deleteDatabaseTableTemplateBtn').disabled=true;return;}const item=loadTemplates().find(x=>x.id===id);if(!item)return;layout=normalizeLayout(item.layout);saveLayout();state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;state.page=1;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=false;loadAccounts();}
+  function deleteTemplate(){const sel=document.getElementById('databaseTableTemplateSelect'),id=sel?.value;if(!id)return;const list=loadTemplates(),item=list.find(x=>x.id===id);if(!item)return;if(!confirm(`确定删除显示模板“${item.name}”吗？`))return;saveTemplates(list.filter(x=>x.id!==id));refreshTemplates();showToast('显示模板已删除','success');}
+  function resetLayout(){layout=defaultLayout();saveLayout();state.sortKey='updatedAt';state.sortDir='desc';state.page=1;loadAccounts();showToast('已恢复 Database 默认 Layout','success');}
   async function bulkDelete(){const keys=[...selectedAccounts];if(!keys.length)return;if(!confirm(`第一次确认：即将批量删除 ${keys.length} 条账号记录。
 仍被订阅引用的账号会自动拒绝删除。是否继续？`))return;if(!confirm(`第二次确认：确定永久删除所选 ${keys.length} 条账号？
 系统会一次处理全部选中项，不会在中途停止。`))return;const btn=document.getElementById('bulkDeleteAccountsBtn'),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>删除中 0/'+keys.length+'...';try{const data=await api('/api/accounts/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accounts:keys})});const results=Array.isArray(data.results)?data.results:[];const failed=[];for(const item of results){const key=String(item.account||'');if(item.success){selectedAccounts.delete(key);}else{failed.push(`${key||'(未知账号)'}：${item.message||'删除失败'}`);}}const ok=Number(data.deleted??results.filter(x=>x.success).length)||0;const fail=Number(data.failed??failed.length)||0;btn.innerHTML='<i class="fas fa-check mr-1"></i>已处理 '+(ok+fail)+'/'+keys.length;showToast(`批量删除完成：成功 ${ok} 条，失败 ${fail} 条`,fail?'error':'success');if(failed.length){console.warn('[Database批量删除失败明细]',failed);const preview=failed.slice(0,8).join('\n');alert(`批量删除已处理全部 ${keys.length} 条。
@@ -1373,29 +2434,28 @@
 失败原因：
 ${preview}${failed.length>8?`
 ……另有 ${failed.length-8} 条，请查看浏览器 Console`:''}`);}}catch(err){showToast('批量删除失败：'+(err.message||'请求异常'),'error');}finally{btn.innerHTML=old;await loadAccounts();updateActionState();}}
-  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={ownerType:'公/私',accountSerial:'账号序号',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
+  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={accountSerial:'账号序号',ownership:'公/私',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
 
-  document.addEventListener('click',e=>{const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);updateActionState();}});
+  document.addEventListener('click',e=>{const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const filterChoice=e.target.closest('#dbTableSortMenu button[data-filter-action]');if(filterChoice){return handleAccountFilterAction(filterChoice.dataset.filterAction);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);updateActionState();}});
   document.addEventListener('change',e=>{if(e.target.id==='databaseTableTemplateSelect')applyTemplate(e.target.value);if(e.target.id==='selectAllAccountsPage'){(databaseCurrentItems||[]).forEach(item=>{if(e.target.checked)selectedAccounts.add(String(item.account));else selectedAccounts.delete(String(item.account));});enhanceRows();}});
   document.addEventListener('dblclick',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(th&&!e.target.closest('.db-sort-btn,.db-resize-grip')){const col=th.dataset.col;if(DEF[col]?.sortable){e.preventDefault();const next=layout.sort?.column===col&&layout.sort.direction==='asc'?'desc':'asc';setSort(col,next);return;}}const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td){e.preventDefault();beginEdit(td);}});
   document.addEventListener('keydown',e=>{if(activeEditor){if(e.key==='Escape'){e.preventDefault();cancelEditor();}else if(e.key==='Enter'){e.preventDefault();commitEditor();}}});
   document.addEventListener('focusout',e=>{if(activeEditor&&e.target===activeEditor.input)setTimeout(()=>{if(activeEditor&&document.activeElement!==activeEditor.input)commitEditor();},0);});
   document.addEventListener('mousedown',e=>{const grip=e.target.closest('#accountsTable .db-resize-grip');if(grip)return startResize(e);const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td&&!e.target.closest('.db-cell-editor')){if(activeEditor&&activeEditor.td!==td)commitEditor();selectRange(td,e.shiftKey);selecting=true;}});
   document.addEventListener('mouseover',e=>{if(!selecting||!(e.buttons&1))return;const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td)selectRange(td,true);});document.addEventListener('mouseup',()=>selecting=false);
-  document.addEventListener('copy',e=>{const tag=document.activeElement?.tagName||'';if(document.getElementById('accountTabPanel').classList.contains('hidden')||['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=clipboardText();if(!t)return;e.preventDefault();e.clipboardData?.setData('text/plain',t);showToast('已复制所选 Database 单格','success');});
-  document.addEventListener('paste',e=>{const tag=document.activeElement?.tagName||'';if(document.getElementById('accountTabPanel').classList.contains('hidden')||['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=e.clipboardData?.getData('text/plain');if(t==null)return;e.preventDefault();pasteMatrix(parseMatrix(t));});
+  document.addEventListener('copy',e=>{const tag=document.activeElement?.tagName||'';if(['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=clipboardText();if(!t)return;e.preventDefault();e.clipboardData?.setData('text/plain',t);showToast('已复制所选 Database 单格','success');});
+  document.addEventListener('paste',e=>{const tag=document.activeElement?.tagName||'';if(['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=e.clipboardData?.getData('text/plain');if(t==null)return;e.preventDefault();pasteMatrix(parseMatrix(t));});
   document.addEventListener('dragstart',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(!th||e.target.closest('.db-resize-grip,.db-sort-btn'))return;const col=th.dataset.col;if(!DATA_IDS.includes(col)){e.preventDefault();return;}dragCol=col;th.classList.add('db-dragging');e.dataTransfer.effectAllowed='move';});
   document.addEventListener('dragover',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(dragCol&&th&&DATA_IDS.includes(th.dataset.col))e.preventDefault();});
   document.addEventListener('drop',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(!dragCol||!th||!DATA_IDS.includes(th.dataset.col))return;e.preventDefault();const target=th.dataset.col;if(target!==dragCol){const dataOrder=layout.order.filter(x=>DATA_IDS.includes(x)&&x!==dragCol);let idx=dataOrder.indexOf(target);const rect=th.getBoundingClientRect();if(e.clientX>rect.left+rect.width/2)idx+=1;dataOrder.splice(Math.max(0,idx),0,dragCol);layout.order=['select',...dataOrder,'actions'];saveLayout();applyLayout();ensureHeaders();}dragCol='';});
   document.addEventListener('dragend',()=>{document.querySelectorAll('#accountsTable th.db-dragging').forEach(x=>x.classList.remove('db-dragging'));dragCol='';});
   document.getElementById('downloadAccountTemplateBtn')?.addEventListener('click',downloadTemplateByLayout);
-  window.commitDatabaseTableEditor=()=>{commitEditor();};
-  document.getElementById('displayDatabaseColumnsBtn').onclick=(e)=>{e.stopPropagation();closeSortMenu();const menu=document.createElement('div');menu.id='dbTableSortMenu';menu.className='db-table-sort-menu';const rect=document.getElementById('displayDatabaseColumnsBtn').getBoundingClientRect();menu.style.cssText='left:'+Math.min(rect.left,innerWidth-240)+'px;top:'+(rect.bottom+4)+'px;max-height:70vh;overflow:auto';DATA_IDS.forEach(col=>{const label=document.createElement('label');label.style.cssText='display:flex;gap:8px;padding:8px';const cb=document.createElement('input');cb.type='checkbox';cb.checked=!layout.hidden.includes(col);cb.onchange=()=>{layout.hidden=cb.checked?layout.hidden.filter(x=>x!==col):[...new Set([...layout.hidden,col])];cellRange=null;saveLayout();enhance();};label.append(cb,document.createTextNode(DEF[col].label));menu.append(label);});const all=document.createElement('button');all.textContent='全部显示';all.onclick=()=>{layout.hidden=[];saveLayout();enhance();closeSortMenu();};menu.append(all);document.body.append(menu);};
   const observer=new MutationObserver(()=>setTimeout(enhance,0));observer.observe(document.getElementById('accountsBody'),{childList:true});
-  state.filters=layout.filters;
   state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;
-  refreshTemplates();syncTemplatesWithServer();updateActionState();setTimeout(enhance,100);
+  let accountsTableInitialized=false;
+  window.__refreshAccountHeaderMarkers=ensureHeaders;
+  window.__initDatabaseAccountsTable=function(){if(accountsTableInitialized)return;accountsTableInitialized=true;refreshTemplates();syncTemplatesWithServer();updateActionState();setTimeout(enhance,100);};
 })();
 </script>
-<script>document.querySelectorAll('nav a[href]').forEach(a=>{a.setAttribute('aria-current',a.getAttribute('href')===location.pathname?'page':'false');});</script></body>
+</body>
 </html>

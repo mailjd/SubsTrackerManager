@@ -48,7 +48,7 @@ describe('订阅 CRUD', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
-          name: 'Netflix',
+          name: 'Netflix', customType: '开会员',
           expiryDate: '2026-08-01',
           periodValue: 1,
           periodUnit: 'month',
@@ -92,7 +92,7 @@ describe('订阅 CRUD', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
-          name: 'A',
+          name: 'A', customType: '开会员',
           expiryDate: '2026-09-01',
           reminderRules: [
             { type: 'before_expiry', value: 30, unit: 'days', isEnabled: true }
@@ -115,7 +115,7 @@ describe('订阅 CRUD', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ name: 'Old', expiryDate: '2026-10-01' })
+        body: JSON.stringify({ name: 'Old', customType: '开会员', expiryDate: '2026-10-01' })
       },
       env
     );
@@ -126,7 +126,7 @@ describe('订阅 CRUD', () => {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
-          name: 'New',
+          name: 'New', customType: '开会员',
           expiryDate: '2026-10-01',
           periodValue: 1,
           periodUnit: 'month',
@@ -149,7 +149,7 @@ describe('订阅 CRUD', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ name: 'Del', expiryDate: '2026-11-01' })
+        body: JSON.stringify({ name: 'Del', customType: '开会员', expiryDate: '2026-11-01' })
       },
       env
     );
@@ -174,7 +174,7 @@ describe('订阅 CRUD', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ name: 'T', expiryDate: '2026-12-01' })
+        body: JSON.stringify({ name: 'T', customType: '开会员', expiryDate: '2026-12-01' })
       },
       env
     );

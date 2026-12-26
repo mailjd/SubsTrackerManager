@@ -1,4 +1,3 @@
-import { getMenuOptions, addMenuOption } from '../../data/menu-options.js';
 import { getConfig } from '../../data/config.js';
 import { decryptCredential, encryptCredential } from '../../core/credentials.js';
 import { generateJWT, verifyJWT } from '../../core/auth.js';
@@ -11,16 +10,23 @@ import {
 } from '../../data/account-import-template.js';
 import {
   ACCOUNT_CREDENTIAL_TYPES,
+  ACCOUNT_FILTER_ERROR_CODE,
   hasAccountsDb,
   listPaged,
   listOptions,
+  listAccountTypes,
+  listAccountFacets,
   getBySerial,
   getByAccount,
   isDuplicateSerialAllowed,
   upsert,
   updateAndPropagate,
   deleteAccount,
-  bulkDeleteAccounts, nextAccountSerial, normalizeOwner
+  bulkDeleteAccounts,
+  ACCOUNT_OWNERSHIPS,
+  normalizeOwnership,
+  previewNextSerial,
+  allocateNextSerial
 } from '../../data/accounts.repo.js';
 import {
   createAccountDatabaseBackup,
@@ -45,6 +51,26 @@ function base64ToBytes(base64) {
 
 function decodePathPart(value) {
   try { return decodeURIComponent(value || ''); } catch { return value || ''; }
+}
+
+/**
+ * 解析 ?filters= JSON 字串（{ 欄位: [值, ...] }）。
+ * 缺省/空字串視為無篩選；JSON 解析失敗或非物件回 error（呼叫端回 400）。
+ * 欄位/值合法性由 repo 統一驗證（ACCOUNT_FILTER_INVALID → 400）。
+ */
+function parseFiltersParam(url) {
+  const raw = url.searchParams.get('filters');
+  if (raw === null || raw === '') return { filters: undefined };
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { return { error: 'filters 不是合法 JSON' }; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { error: 'filters 必須是 JSON 物件，形狀為 { 欄位: [值, ...] }' };
+  }
+  return { filters: parsed };
+}
+
+function isAccountFilterError(error) {
+  return error?.code === ACCOUNT_FILTER_ERROR_CODE;
 }
 
 const SUPERADMIN_COOKIE = 'superadmin_token';
@@ -235,7 +261,7 @@ export async function handleAccounts(request, env, path) {
         const account = String(raw.account || '').trim();
         const realName = String(raw.realName || '').trim();
         const accountType = String(raw.accountType || '').trim();
-        let ownerType;try{ownerType=normalizeOwner(raw.ownerType||'',accountSerial);}catch(e){errors.push({row:sourceRow,success:false,message:e.message});continue;}
+        const ownership = normalizeOwnership(raw.ownership, accountSerial);
         if (!accountSerial || !account) {
           errors.push({ row: sourceRow, success: false, accountSerial, account, message: '账号序号和账号不能为空' });
           continue;
@@ -266,7 +292,7 @@ export async function handleAccounts(request, env, path) {
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
           : undefined;
-        prepared.push({ sourceRow, accountSerial, account, realName, accountType, ownerType, credentialsEncrypted, legacyPasswordEncrypted });
+        prepared.push({ sourceRow, accountSerial, account, realName, accountType, ownership, credentialsEncrypted, legacyPasswordEncrypted });
       }
 
       if (errors.length) {
@@ -291,7 +317,7 @@ export async function handleAccounts(request, env, path) {
             account: item.account,
             realName: item.realName,
             accountType: item.accountType,
-            ownerType: item.ownerType,
+            ownership: item.ownership,
             credentialsEncrypted: item.credentialsEncrypted,
             ...(item.legacyPasswordEncrypted !== undefined ? { legacyPasswordEncrypted: item.legacyPasswordEncrypted } : {})
           }, { action: 'full_overwrite_import', metadata: { source: 'excel_file', sourceRow: item.sourceRow, sourceFilename } });
@@ -337,12 +363,12 @@ export async function handleAccounts(request, env, path) {
       const account = String(raw.account || '').trim();
       const realName = String(raw.realName || '').trim();
       const accountType = String(raw.accountType || '').trim();
+      const ownership = normalizeOwnership(raw.ownership, accountSerial);
       if (!accountSerial || !account) {
         failed += 1; results.push({ row: sourceRow, success: false, accountSerial, account, message: '账号序号和账号不能为空' }); continue;
       }
 
       try {
-        const ownerType=normalizeOwner(raw.ownerType||'',accountSerial);
         const serialRow = isDuplicateSerialAllowed(accountSerial) ? null : await getBySerial(env, accountSerial);
         const accountRow = await getByAccount(env, account);
         if (serialRow && serialRow.account !== account) {
@@ -365,7 +391,7 @@ export async function handleAccounts(request, env, path) {
           if (plainPasswords[type].length > 0) passwordUpdates[type] = plainPasswords[type];
         }
         const credentialsEncrypted = await encryptPasswordUpdates(passwordUpdates, config);
-        const metadataChanged = !existing || (ownerType && ownerType !== existing.ownerType) || (realName && realName !== existing.realName) || (accountType && accountType !== existing.accountType);
+        const metadataChanged = !existing || (realName && realName !== existing.realName) || (accountType && accountType !== existing.accountType) || (ownership && ownership !== existing.ownership);
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
           : undefined;
@@ -377,9 +403,9 @@ export async function handleAccounts(request, env, path) {
         const result = await upsert(env, {
           accountSerial,
           account,
-          ...(ownerType ? {ownerType} : {}),
           ...(existing ? (realName ? { realName } : {}) : { realName }),
           ...(existing ? (accountType ? { accountType } : {}) : { accountType }),
+          ...(existing ? (ownership ? { ownership } : {}) : { ownership }),
           credentialsEncrypted,
           ...(legacyPasswordEncrypted !== undefined ? { legacyPasswordEncrypted } : {})
         }, { action: existing ? 'bulk_import_update' : 'bulk_import_create', metadata: { source: 'excel_import', sourceRow, sourceFilename } });
@@ -397,17 +423,36 @@ export async function handleAccounts(request, env, path) {
     return json({ success: failed === 0, partial: processed > 0 && failed > 0, mode: 'merge', created, updated, unchanged, failed, total: rows.length, results }, processed > 0 ? 200 : 400);
   }
 
+  if (path === '/accounts/options' && method === 'GET') return json({ success: true, items: await listOptions(env) });
+
+  // 下一個自動序號預覽（不保留）；須在下方 /accounts/:serial 兜底之前
   if (path === '/accounts/next-serial' && method === 'GET') {
-    try { return json({success:true,accountSerial:await nextAccountSerial(env,url.searchParams.get('ownerType'))}); }
-    catch(e){return json({success:false,message:e.message},400);}
-  }
-  if (path === '/accounts/types' && method === 'GET') {
-    const menus=await getMenuOptions(env);
-    const existing=await listOptions(env);
-    return json({success:true,items:[...new Set([...(menus.accountTypes||[]),...existing.map(a=>a.accountType).filter(Boolean)])]});
+    const ownership = String(url.searchParams.get('ownership') || '').trim();
+    if (!ACCOUNT_OWNERSHIPS.includes(ownership)) {
+      return json({ success: false, message: '公/私只能是「公司」或「个人」' }, 400);
+    }
+    const result = await previewNextSerial(env, ownership);
+    return json(result, result.success ? 200 : 400);
   }
 
-  if (path === '/accounts/options' && method === 'GET') return json({ success: true, items: await listOptions(env) });
+  // 帳號類型 distinct 選項；須在下方 /accounts/:serial 兜底之前，權限與列表一致（Admin 可讀）
+  if (path === '/accounts/types' && method === 'GET') return json({ success: true, accountTypes: await listAccountTypes(env) });
+
+  // 表頭 facet distinct 值 + 計數；須在下方 /accounts/:serial 兜底之前，權限與列表一致（Admin 可讀）。
+  // 支援 ?field=xxx&q=...&filters={...}，filters 中自身欄位會被排除（反映其他欄位的篩選上下文）。
+  if (path === '/accounts/facets' && method === 'GET') {
+    const field = String(url.searchParams.get('field') || '').trim();
+    if (!field) return json({ success: false, message: '缺少 field 參數' }, 400);
+    const { filters, error } = parseFiltersParam(url);
+    if (error) return json({ success: false, message: error }, 400);
+    try {
+      const result = await listAccountFacets(env, field, { q: url.searchParams.get('q') || '', filters });
+      return json({ success: true, ...result });
+    } catch (facetError) {
+      if (isAccountFilterError(facetError)) return json({ success: false, message: facetError.message }, 400);
+      throw facetError;
+    }
+  }
 
   if (path === '/accounts/bulk-delete' && method === 'POST') {
     let body;
@@ -425,32 +470,54 @@ export async function handleAccounts(request, env, path) {
     const q = url.searchParams.get('q') || '';
     const sortKey = url.searchParams.get('sortKey') || 'updatedAt';
     const sortDir = url.searchParams.get('sortDir') || 'desc';
-    let filters={};
-    try{filters=JSON.parse(url.searchParams.get('filters')||'{}');}catch{return json({success:false,message:'筛选格式无效'},400);}
-    return json({ success: true, ...(await listPaged(env, { page, pageSize, q, sortKey, sortDir, filters })) });
+    const { filters, error } = parseFiltersParam(url);
+    if (error) return json({ success: false, message: error }, 400);
+    try {
+      return json({ success: true, ...(await listPaged(env, { page, pageSize, q, sortKey, sortDir, filters })) });
+    } catch (listError) {
+      if (isAccountFilterError(listError)) return json({ success: false, message: listError.message }, 400);
+      throw listError;
+    }
   }
 
   if (path === '/accounts' && method === 'POST') {
     let body;
-    try { body = await request.json(); } catch { return json({success:false,message:'请求体不是合法 JSON'},400); }
-    if(!hasAccountsDb(env))return json({success:false,message:'D1 数据库未绑定'},400);
-    let ownerType;
-    try{ownerType=normalizeOwner(body.ownerType||'',body.accountSerial||'');}catch(e){return json({success:false,message:e.message},400);}
-    const account=String(body.account||'').trim();
-    if(!account)return json({success:false,message:'账号不能为空'},400);
-    if(await getByAccount(env,account))return json({success:false,message:'账号已存在，未覆盖原记录'},409);
-    const config=await getConfig(env);
-    const credentialsEncrypted=await encryptPasswordUpdates(body.passwords,config);
-    const auto=body.autoSerial===true || !String(body.accountSerial||'').trim();
-    if(auto&&!ownerType)return json({success:false,message:'请选择公/私'},400);
-    let result;
-    for(let attempt=0;attempt<(auto?5:1);attempt++){
-      const accountSerial=auto?await nextAccountSerial(env,ownerType):String(body.accountSerial||'').trim();
-      result=await upsert(env,{accountSerial,account,ownerType,realName:String(body.realName||'').trim(),accountType:String(body.accountType||'').trim(),credentialsEncrypted},{action:'manual_create',createOnly:true});
-      if(result.success || !auto || await getByAccount(env,account))break;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    let accountSerial = String(body?.accountSerial || '').trim();
+    const account = String(body?.account || '').trim();
+    const ownership = normalizeOwnership(body?.ownership, accountSerial);
+    const autoSerial = body?.autoSerial === true;
+    if (!account) return json({ success: false, message: '账号不能为空' }, 400);
+    if (!accountSerial && !ACCOUNT_OWNERSHIPS.includes(ownership)) {
+      return json({ success: false, message: '账号序号和账号不能为空' }, 400);
     }
-    if(result.success&&body.accountType)await addMenuOption(env,'accountTypes',String(body.accountType));
-    return json(result,result.success?201:400);
+    const existingAccount = await getByAccount(env, account);
+    if (existingAccount) {
+      return json({ success: false, message: `账号记录已存在：${existingAccount.accountSerial} / ${existingAccount.account}` }, 409);
+    }
+    // 未提供序號 → 後端權威分配；序號為前端預覽值（autoSerial）但已被占用 → 自動取下一號重試。
+    // 手改的非預覽序號衝突仍回 409，尊重使用者輸入。
+    if (!accountSerial || (autoSerial && !isDuplicateSerialAllowed(accountSerial) && await getBySerial(env, accountSerial))) {
+      const allocated = await allocateNextSerial(env, ownership);
+      if (!allocated.success) return json(allocated, 400);
+      accountSerial = allocated.accountSerial;
+    } else if (!isDuplicateSerialAllowed(accountSerial)) {
+      const existingSerial = await getBySerial(env, accountSerial);
+      if (existingSerial) {
+        return json({ success: false, message: `账号记录已存在：${existingSerial.accountSerial} / ${existingSerial.account}` }, 409);
+      }
+    }
+    const config = await getConfig(env);
+    const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config);
+    const result = await upsert(env, {
+      accountSerial,
+      account,
+      realName: String(body?.realName || '').trim(),
+      accountType: String(body?.accountType || '').trim(),
+      ownership,
+      credentialsEncrypted
+    }, { action: 'manual_create' });
+    return json(result, result.success ? 201 : 400);
   }
 
   if (path === '/accounts/item') {
@@ -472,7 +539,7 @@ export async function handleAccounts(request, env, path) {
           account: row.account,
           realName: row.realName,
           accountType: row.accountType,
-          ownerType: row.ownerType,
+          ownership: row.ownership || '',
           credentialStatus: row.credentialStatus,
           hasPassword: row.hasPassword,
           hasLegacyPassword: row.hasLegacyPassword,
@@ -500,7 +567,7 @@ export async function handleAccounts(request, env, path) {
         account: String(body?.account || current.account).trim(),
         realName: String(body?.realName ?? current.realName ?? '').trim(),
         accountType: String(body?.accountType ?? current.accountType ?? '').trim(),
-        ownerType: body?.ownerType ?? current.ownerType ?? '',
+        ...(body?.ownership !== undefined ? { ownership: normalizeOwnership(body.ownership, String(body?.accountSerial || current.accountSerial)) } : {}),
         credentialsEncrypted,
         ...(body?.clearLegacyPassword ? { legacyPasswordEncrypted: '' } : {})
       });
@@ -537,7 +604,6 @@ export async function handleAccounts(request, env, path) {
         account: row.account,
         realName: row.realName,
         accountType: row.accountType,
-        ownerType: row.ownerType,
         credentialStatus: row.credentialStatus,
         hasPassword: row.hasPassword,
         hasLegacyPassword: row.hasLegacyPassword,
@@ -565,7 +631,6 @@ export async function handleAccounts(request, env, path) {
       account: String(body?.account || '').trim(),
       realName: String(body?.realName ?? current.realName ?? '').trim(),
       accountType: String(body?.accountType ?? current.accountType ?? '').trim(),
-      ownerType: body?.ownerType ?? current.ownerType ?? '',
       credentialsEncrypted,
       ...(body?.clearLegacyPassword ? { legacyPasswordEncrypted: '' } : {})
     });

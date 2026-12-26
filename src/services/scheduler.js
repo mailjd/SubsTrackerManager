@@ -1,4 +1,3 @@
-import {ensureLedgerSeed,makeLedgerEntry,hashInput,commitLedgerAndCurrent} from '../data/subscription-ledger.js';
 // 注：本文件暂不启用 // @ts-check，因 lunar 库返回类型分支较多，类型清理推迟到后续 Task。
 /**
  * 定时任务调度器
@@ -30,7 +29,8 @@ import {ensureLedgerSeed,makeLedgerEntry,hashInput,commitLedgerAndCurrent} from 
  */
 
 import { getConfig } from '../data/config.js';
-import { getAllSubscriptions } from '../data/subscriptions.js';
+import { getAllSubscriptions, buildLedgerEntry } from '../data/subscriptions.js';
+import { appendLedgerEntries, ensureLedgerBackfill, markLedgerBackfillDirty } from '../data/subscription-ledger.repo.js';
 import * as subRepo from '../data/subscriptions.repo.js';
 import * as remindersRepo from '../data/reminders.repo.js';
 import * as schedulerLogsRepo from '../data/scheduler-logs.repo.js';
@@ -116,7 +116,7 @@ export async function checkExpiringSubscriptions(env) {
       normalizedHours.includes('ALL') ||
       normalizedHours.includes(now.hourString);
 
-    await ensureLedgerSeed(env);
+    try { await ensureLedgerBackfill(env); } catch (error) { console.error('[ledger] 排程前回填失敗:', error); }
     const subscriptions = await getAllSubscriptions(env);
     let activeCount = 0;
     let matchedCount = 0;
@@ -130,7 +130,7 @@ export async function checkExpiringSubscriptions(env) {
 
     /** @type {Array<any>} */
     const updatedSubsToSave = [];
-    const renewalEntries = new Map();
+    const ledgerEntriesToAppend = [];
 
     for (const subscription of subscriptions) {
       if (!subscription.isActive) continue;
@@ -154,13 +154,15 @@ export async function checkExpiringSubscriptions(env) {
         });
         if (renewed) {
           updatedSubsToSave.push(renewed.next);
-          if(subscription.autoRenew !== false){
-            const entries=[];
-            for(const p of renewed.periods||[]){
-              const id='renew:'+subscription.id+':'+p.start+':'+p.end;
-              entries.push(makeLedgerEntry({...renewed.next,startDate:p.start,expiryDate:p.end},{id,source:'auto_renew',occurredAt:p.start,inputHash:await hashInput({id})}));
-            }
-            renewalEntries.set(String(subscription.id),entries);
+          for (const period of renewed.periods || []) {
+            if (!period.paymentRecord) continue;
+            ledgerEntriesToAppend.push(buildLedgerEntry({
+              record: renewed.next, eventType: 'auto_renew', source: 'scheduler',
+              idempotencyKey: `auto_renew:${subscription.id}:${period.periodStart}:${period.periodEnd}`,
+              occurredAt: period.periodStart, amount: period.paymentRecord.amount,
+              currency: period.paymentRecord.currency,
+              metadata: { paymentId: String(period.paymentRecord.id), periodStart: period.periodStart, periodEnd: period.periodEnd, periodsAdded: renewed.periods.length }
+            }));
           }
           autoRenewedCount++;
           // 推进后重算 diff
@@ -213,17 +215,22 @@ export async function checkExpiringSubscriptions(env) {
     // 持久化生命周期更新。按订阅 ID 去重，确保同一轮调度最多写一次同一记录。
     if (updatedSubsToSave.length > 0) {
       const uniqueUpdatedSubs = Array.from(new Map(updatedSubsToSave.map((sub) => [String(sub.id), sub])).values());
-      for(const sub of uniqueUpdatedSubs){
-        const entries=renewalEntries.get(String(sub.id))||[];
-        if(entries.length)await commitLedgerAndCurrent(env,entries,{...sub,workflowVersion:3319});
-        else await subRepo.save(env,sub);
-      }
+      await subRepo.saveMany(env, uniqueUpdatedSubs);
       await Promise.all(uniqueUpdatedSubs.map((sub) => {
         const expired = String(sub.memberLevel || '') === 'Free' && getDaysBetween(now.utc, new Date(sub.expiryDate), timezone) < 0;
         const action = expired ? 'expire_to_free' : ((sub.subscriptionMode || 'cycle') === 'cycle' ? 'cycle_rollover' : 'auto_renew');
         return recordSubscriptionChange(env, action, sub, { source: 'scheduler' });
       }));
       console.log(`[定时任务] 已自动处理 ${uniqueUpdatedSubs.length} 个订阅生命周期更新`);
+      if (ledgerEntriesToAppend.length > 0) {
+        try {
+          const appended = await appendLedgerEntries(env, ledgerEntriesToAppend);
+          if (appended.skipped) console.warn('[ledger] D1 未綁定，自動續訂未入帳');
+        } catch (error) {
+          console.error('[ledger] 自動續訂入帳失敗（續訂已完成，待補跑）:', error);
+          await markLedgerBackfillDirty(env);
+        }
+      }
     }
 
     // 不在通知时段 → 写日志后返回
@@ -404,7 +411,7 @@ function autoRenew(sub, now, timezone, config, options = {}) {
   let expiryDate = new Date(sub.expiryDate);
   let cycleStartDate = new Date(sub.expiryDate);
   let periodsAdded = 0;
-  const periods=[];
+  const periods = [];
   const nowMidnight = getTimezoneMidnightTimestamp(now, tz);
 
   /**
@@ -430,8 +437,7 @@ function autoRenew(sub, now, timezone, config, options = {}) {
       const solar = lunarBiz.lunar2solar(lunar);
       if (!solar) break;
       expiryDate = atTimezoneMidnight(solar.year, solar.month, solar.day);
-      if(expiryDate.getTime()<=cycleStartDate.getTime())throw new Error('周期必须为正值');
-      periods.push({start:cycleStartDate.toISOString(),end:expiryDate.toISOString()});
+      periods.push({ periodStart: cycleStartDate.toISOString(), periodEnd: expiryDate.toISOString() });
       periodsAdded++;
       if (periodsAdded > 60) break;
     }
@@ -450,8 +456,7 @@ function autoRenew(sub, now, timezone, config, options = {}) {
         tz,
         { endOfMonth: !!sub.endOfMonth }
       );
-      if(expiryDate.getTime()<=cycleStartDate.getTime())throw new Error('周期必须为正值');
-      periods.push({start:cycleStartDate.toISOString(),end:expiryDate.toISOString()});
+      periods.push({ periodStart: cycleStartDate.toISOString(), periodEnd: expiryDate.toISOString() });
       periodsAdded++;
       if (periodsAdded > 120) break;
     }
@@ -463,32 +468,34 @@ function autoRenew(sub, now, timezone, config, options = {}) {
   const newExpiryDate = expiryDate;
   const recordPayment = options.recordPayment !== false;
 
-  const paymentRecord = {
-    id: crypto.randomUUID(),
-    date: now.toISOString(),
-    currency: sub.currency || 'CNY',
-    amount: sub.amount || 0,
-    type: 'auto',
-    note: `自动续订 (${mode === 'reset' ? '重置模式' : '接续模式'}${
-      periodsAdded > 1 ? ', 补齐' + periodsAdded + '周期' : ''
-    })`,
-    periodStart: newStartDate.toISOString(),
-    periodEnd: newExpiryDate.toISOString()
-  };
+  const periodPayments = recordPayment ? periods.map((period, index) => ({
+    ...period,
+    paymentRecord: {
+      id: `auto:${sub.id}:${period.periodStart}:${period.periodEnd}`,
+      date: period.periodStart,
+      amount: sub.amount || 0,
+      currency: sub.currency || 'CNY',
+      type: 'auto',
+      note: `自动续订 (${mode === 'reset' ? '重置模式' : '接续模式'}${periodsAdded > 1 ? ', 补齐' + periodsAdded + '周期' : ''})`,
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd
+    }
+  })) : periods.map((period) => ({ ...period, paymentRecord: null }));
 
   const paymentHistoryLimit = Number(config.PAYMENT_HISTORY_LIMIT) || 100;
-  const ph = recordPayment ? [...(sub.paymentHistory || []), paymentRecord] : [...(sub.paymentHistory || [])];
+  const ph = recordPayment
+    ? [...(sub.paymentHistory || []), ...periodPayments.map((period) => period.paymentRecord)]
+    : [...(sub.paymentHistory || [])];
   const trimmed = ph.length > paymentHistoryLimit ? ph.slice(-paymentHistoryLimit) : ph;
 
   return {
-    periods,
     next: {
       ...sub,
-      workflowVersion:3319,
       startDate: newStartDate.toISOString(),
       expiryDate: newExpiryDate.toISOString(),
       ...(recordPayment ? { lastPaymentDate: now.toISOString(), paymentHistory: trimmed } : {}),
       updatedAt: now.toISOString()
-    }
+    },
+    periods: periodPayments
   };
 }

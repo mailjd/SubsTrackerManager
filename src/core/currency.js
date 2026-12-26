@@ -1,7 +1,5 @@
 import { MS_PER_DAY, getCurrentTimeInTimezone, getTimezoneDateParts } from './time.js';
 
-const CATEGORY_SEPARATOR_REGEX = /[\/，,\s]+/;
-
 // 汇率配置 (以 CNY 为基准，当 API 不可用或缺少特定币种如 TWD 时使用)
 const FALLBACK_RATES = {
   'CNY': 1,
@@ -71,7 +69,7 @@ function calculateMonthlyExpense(subscriptions, timezone, rates) {
       const paymentDate = new Date(payment.date);
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear && paymentParts.month === currentMonth) {
-        amount += convertToCNY(Number(payment.amount), payment.currency || sub.currency, rates);
+        amount += convertToCNY(payment.amount, sub.currency, rates);
       }
     });
   });
@@ -86,7 +84,7 @@ function calculateMonthlyExpense(subscriptions, timezone, rates) {
       const paymentDate = new Date(payment.date);
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === lastMonthYear && paymentParts.month === lastMonth) {
-        lastMonthAmount += convertToCNY(Number(payment.amount), payment.currency || sub.currency, rates);
+        lastMonthAmount += convertToCNY(payment.amount, sub.currency, rates);
       }
     });
   });
@@ -117,7 +115,7 @@ function calculateYearlyExpense(subscriptions, timezone, rates) {
       const paymentDate = new Date(payment.date);
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear) {
-        amount += convertToCNY(Number(payment.amount), payment.currency || sub.currency, rates);
+        amount += convertToCNY(payment.amount, sub.currency, rates);
       }
     });
   });
@@ -178,7 +176,7 @@ function getExpenseByType(subscriptions, timezone, rates) {
   const now = getCurrentTimeInTimezone(timezone);
   const parts = getTimezoneDateParts(now, timezone);
   const currentYear = parts.year;
-  const typeMap = Object.create(null);
+  const typeMap = {};
   let total = 0;
   subscriptions.forEach(sub => {
     const paymentHistory = sub.paymentHistory || [];
@@ -188,7 +186,7 @@ function getExpenseByType(subscriptions, timezone, rates) {
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear) {
         const type = sub.customType || '未分类';
-        const amountCNY = convertToCNY(Number(payment.amount), payment.currency || sub.currency, rates);
+        const amountCNY = convertToCNY(payment.amount, sub.currency, rates);
         typeMap[type] = (typeMap[type] || 0) + amountCNY;
         total += amountCNY;
       }
@@ -204,12 +202,11 @@ function getExpenseByType(subscriptions, timezone, rates) {
     .sort((a, b) => b.amount - a.amount);
 }
 
-function getExpenseByCategory(subscriptions, timezone, rates) {
+function getExpenseByName(subscriptions, timezone, rates) {
   const now = getCurrentTimeInTimezone(timezone);
   const parts = getTimezoneDateParts(now, timezone);
   const currentYear = parts.year;
-
-  const categoryMap = Object.create(null);
+  const nameMap = new Map();
   let total = 0;
   subscriptions.forEach(sub => {
     const paymentHistory = sub.paymentHistory || [];
@@ -218,25 +215,30 @@ function getExpenseByCategory(subscriptions, timezone, rates) {
       const paymentDate = new Date(payment.date);
       const paymentParts = getTimezoneDateParts(paymentDate, timezone);
       if (paymentParts.year === currentYear) {
-        const categories = sub.category ? sub.category.split(CATEGORY_SEPARATOR_REGEX).filter(c => c.trim()) : ['未分类'];
-        const amountCNY = convertToCNY(Number(payment.amount), payment.currency || sub.currency, rates);
-
-        categories.forEach(category => {
-          const cat = category.trim() || '未分类';
-          categoryMap[cat] = (categoryMap[cat] || 0) + amountCNY / categories.length;
-        });
+        const name = String(sub.name || '').trim() || '未命名';
+        const amountCNY = convertToCNY(payment.amount, sub.currency, rates);
+        nameMap.set(name, (nameMap.get(name) || 0) + amountCNY);
         total += amountCNY;
       }
     });
   });
 
-  return Object.entries(categoryMap)
-    .map(([category, amount]) => ({
-      category,
-      amount,
-      percentage: total > 0 ? Math.round((amount / total) * 100) : 0
-    }))
-    .sort((a, b) => b.amount - a.amount);
+  const ranked = [...nameMap.entries()]
+    .map(([name, amount]) => ({ name, amount }))
+    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  const top = ranked.slice(0, 10);
+  const rest = ranked.slice(10);
+  if (rest.length > 0) {
+    const otherAmount = rest.reduce((sum, item) => sum + item.amount, 0);
+    const existingOther = top.find(item => item.name === '其他');
+    if (existingOther) existingOther.amount += otherAmount;
+    else top.push({ name: '其他', amount: otherAmount });
+    top.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  }
+  return top.map(item => ({
+    ...item,
+    percentage: total > 0 ? Math.round((item.amount / total) * 100) : 0
+  }));
 }
 
 export {
@@ -248,11 +250,5 @@ export {
   getRecentPayments,
   getUpcomingRenewals,
   getExpenseByType,
-  getExpenseByCategory
+  getExpenseByName
 };
-
-/** Year-to-date spend grouped by immutable receipt subscription name. */
-export function getExpenseByName(subscriptions,timezone,rates){
-  const named=subscriptions.map(s=>({...s,customType:s.name||'未命名'}));
-  return getExpenseByType(named,timezone,rates).map(r=>({name:r.type,amount:r.amount,percentage:r.percentage}));
-}

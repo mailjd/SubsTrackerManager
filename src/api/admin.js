@@ -1,7 +1,7 @@
 import { getConfig } from '../data/config.js';
 import { verifyJWT } from '../core/auth.js';
 import { getCookieValue } from './utils.js';
-import { loginPage, adminPage, configPage, dashboardPage, notifyLogsPage, databasePage, subscriptionHistoryPage } from '../views/pages.js';
+import { loginPage, adminPage, configPage, dashboardPage, notifyLogsPage, databasePage, historyPage } from '../views/pages.js';
 
 async function handleAdminRequest(request, env) {
   try {
@@ -26,8 +26,6 @@ async function handleAdminRequest(request, env) {
       });
     }
 
-    if (pathname === '/admin/history' || pathname === '/admin/history/') return new Response(subscriptionHistoryPage, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
-
     if (pathname === '/admin/config') {
       return new Response(configPage, {
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
@@ -36,6 +34,12 @@ async function handleAdminRequest(request, env) {
 
     if (pathname === '/admin/dashboard') {
       return new Response(dashboardPage(), {
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (pathname === '/admin/history') {
+      return new Response(historyPage, {
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
       });
     }

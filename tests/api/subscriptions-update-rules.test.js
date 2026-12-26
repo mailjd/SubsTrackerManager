@@ -46,7 +46,7 @@ describe('PUT /api/subscriptions/:id + reminderRules', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ name: 'X', expiryDate: '2026-12-01' })
+        body: JSON.stringify({ name: 'X', customType: '开会员', expiryDate: '2026-12-01' })
       },
       env
     );
@@ -59,7 +59,7 @@ describe('PUT /api/subscriptions/:id + reminderRules', () => {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
-          name: 'X2',
+          name: 'X2', customType: '开会员',
           expiryDate: '2026-12-01',
           periodValue: 1,
           periodUnit: 'month',

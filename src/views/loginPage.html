@@ -95,6 +95,7 @@
         const result = await response.json();
         
         if (result.success) {
+          // Admin 与 SuperAdmin 登录成功后统一进入订阅记录页（token/cookie 行为不变）
           window.location.href = '/admin';
         } else {
           document.getElementById('errorMsg').textContent = result.message || '用户名或密码错误';

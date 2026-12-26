@@ -1,10 +1,10 @@
-import { VERSION } from '../../src/version.js';
 // @ts-check
 import { describe, it, expect, beforeEach } from 'vitest';
 // @ts-ignore
 import { env } from 'cloudflare:test';
 import app from '../../src/app.js';
 import * as subRepo from '../../src/data/subscriptions.repo.js';
+import { VERSION } from '../../src/version.js';
 
 async function clearKv() {
   const list = await env.SUBSCRIPTIONS_KV.list();
@@ -31,7 +31,7 @@ describe('订阅表格字段级保存', () => {
     const create = await app.request('/api/subscriptions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        name: 'Before', startDate: '2026-09-24', expiryDate: '2026-10-24',
+        name: 'Before', customType: '开会员', startDate: '2026-09-24', expiryDate: '2026-10-24',
         periodValue: 1, periodUnit: 'month', amount: 10, currency: 'CNY'
       })
     }, env);
@@ -59,7 +59,7 @@ describe('订阅表格字段级保存', () => {
     const create = await app.request('/api/subscriptions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        name: 'Old', startDate: '2026-09-24', expiryDate: '2026-10-24',
+        name: 'Old', customType: '开会员', startDate: '2026-09-24', expiryDate: '2026-10-24',
         periodValue: 1, periodUnit: 'month', amount: 10, currency: 'CNY'
       })
     }, env);
@@ -87,7 +87,7 @@ describe('订阅表格字段级保存', () => {
   });
 });
 
-// 3.3.18: the acknowledgement must reflect INPUT values, not only updater output.
+// 3.3.19: the acknowledgement must reflect INPUT values, not only updater output.
 describe('表格保存输入值契约回归', () => {
   async function fixture() {
     const cookie=await loginCookie();
@@ -113,12 +113,15 @@ describe('表格保存输入值契约回归', () => {
     expect(response.status).toBe(200);
     expect((await subRepo.getById(env,'intent-regression')).expiryDate).toBe('2025-10-24T16:00:00.000Z');
   });
-  it('业务规则会丢弃输入值时必须在写入前拒绝',async()=>{
+  it('编辑过期记录不强制会员级别为 Free，输入值如实保存',async()=>{
     const patch=await fixture();await patch({expiryDate:'2025-10-25'});
-    const response=await patch({memberLevel:'Pro',notes:'MUST NOT WRITE'});
-    expect(response.status).toBe(400);
-    expect((await response.json()).saved).toBe(false);
-    expect((await subRepo.getById(env,'intent-regression')).notes).toBe('Original');
+    const response=await patch({memberLevel:'Pro',notes:'Saved as entered'});
+    expect(response.status).toBe(200);
+    expect((await response.json()).saved).toBe(true);
+    const stored=await subRepo.getById(env,'intent-regression');
+    expect(stored.memberLevel).toBe('Pro');
+    expect(stored.notes).toBe('Saved as entered');
+    expect(stored.expiryDate).toBe('2025-10-24T16:00:00.000Z');
   });
   it('清空提醒后 GET 不重新补回旧 legacy 提醒',async()=>{
     const patch=await fixture();const response=await patch({reminderRules:[]});

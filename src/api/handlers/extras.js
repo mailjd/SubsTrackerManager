@@ -21,7 +21,7 @@ import * as remindersRepo from '../../data/reminders.repo.js';
 import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
-import { getMenuOptions, addMenuOption, removeMenuOption, resetMenuOptions, isValidMenuGroup, listBaseData, renameMenuOption } from '../../data/menu-options.js';
+import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup } from '../../data/menu-options.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
 
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../../version.js';
@@ -31,8 +31,7 @@ export { VERSION };
 
 const TABLE_TEMPLATE_KEYS = {
   subscription: 'ui:subscription_table_templates:v1',
-  database: 'ui:database_table_templates:v1',
-  base: 'ui:base_table_templates:v1'
+  database: 'ui:database_table_templates:v1'
 };
 
 function normalizeTableTemplates(input) {
@@ -118,7 +117,7 @@ export async function handleExtraRoutes(request, env, path) {
   // /ui-preferences/table-templates/:scope
   // 显示模板持久化到绑定的 KV，而不是只放在浏览器 localStorage。
   // 这样正常发布/升级工具后，只要仍使用同一个 KV namespace，模板不会丢失。
-  const templateMatch = path.match(/^\/ui-preferences\/table-templates\/(subscription|database|base)\/?$/);
+  const templateMatch = path.match(/^\/ui-preferences\/table-templates\/(subscription|database)\/?$/);
   if (templateMatch) {
     const scope = templateMatch[1];
     if (method === 'GET') {
@@ -182,22 +181,11 @@ export async function handleExtraRoutes(request, env, path) {
     return json({ success: true, version: VERSION, tableEditProtocol: TABLE_EDIT_PROTOCOL });
   }
 
-  // Database · 基础资料库 shares the existing configurable menus.
-  if (path === '/base-data') {
-    if (method === 'GET') return json({success:true,items:await listBaseData(env)});
-    if (method === 'PATCH') {
-      try {
-        const b=await request.json();
-        await renameMenuOption(env, b.group, b.oldValue, b.value);
-        return json({success:true,items:await listBaseData(env)});
-      } catch (e) { return json({success:false,message:e.message},400); }
-    }
-  }
-
-  // /menu-options：订阅名称 / 订阅类型 / 分类标签 / 会员级别 / 使用人的 D1 可配置菜单
+  // /menu-options：订阅名称 / 订阅类型 / 分类标签 / 会员级别 / 使用人的 D1 可配置菜单。
+  // menus 保持舊形狀相容既有下拉；items 為基礎資料庫用的攤平明細（含排序與最後修改時間）。
   if (path === '/menu-options') {
     if (method === 'GET') {
-      return json({ success: true, menus: await getMenuOptions(env) });
+      return json({ success: true, menus: await getMenuOptions(env), items: await getMenuOptionItems(env) });
     }
     if (method === 'POST' || method === 'DELETE') {
       let body;
@@ -210,10 +198,43 @@ export async function handleExtraRoutes(request, env, path) {
         const menus = method === 'POST'
           ? await addMenuOption(env, group, name)
           : await removeMenuOption(env, group, name);
-        return json({ success: true, menus });
+        return json({ success: true, menus, items: await getMenuOptionItems(env) });
       } catch (error) {
-        return json({ success: false, message: error && error.message ? error.message : '菜单更新失败' }, 400);
+        return json({ success: false, message: error && error.message ? error.message : '菜单更新失败' }, (error && error.status) || 400);
       }
+    }
+  }
+
+  // /menu-options/rename：基礎資料庫改名，保留排序，不連動訂閱記錄
+  if (path === '/menu-options/rename' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const group = String((body && body.group) || '').trim();
+    const oldName = String((body && body.oldName) || '').trim();
+    const newName = String((body && body.newName) || '').trim();
+    if (!isValidMenuGroup(group)) return json({ success: false, message: '无效的菜单分组' }, 400);
+    if (!oldName) return json({ success: false, message: '原菜单项不能为空' }, 400);
+    if (!newName) return json({ success: false, message: '菜单项不能为空' }, 400);
+    try {
+      const menus = await renameMenuOption(env, group, oldName, newName);
+      return json({ success: true, menus, items: await getMenuOptionItems(env) });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '菜单改名失败' }, (error && error.status) || 400);
+    }
+  }
+
+  // /menu-options/reorder：values 必須恰為該組現有值的排列
+  if (path === '/menu-options/reorder' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const group = String((body && body.group) || '').trim();
+    if (!isValidMenuGroup(group)) return json({ success: false, message: '无效的菜单分组' }, 400);
+    if (!body || !Array.isArray(body.values)) return json({ success: false, message: 'values 必须为数组' }, 400);
+    try {
+      const menus = await reorderMenuOptions(env, group, body.values);
+      return json({ success: true, menus, items: await getMenuOptionItems(env) });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '菜单排序失败' }, (error && error.status) || 400);
     }
   }
 
@@ -223,9 +244,10 @@ export async function handleExtraRoutes(request, env, path) {
     const group = body && body.group ? String(body.group).trim() : null;
     if (group && !isValidMenuGroup(group)) return json({ success: false, message: '无效的菜单分组' }, 400);
     try {
-      return json({ success: true, menus: await resetMenuOptions(env, group) });
+      const menus = await resetMenuOptions(env, group);
+      return json({ success: true, menus, items: await getMenuOptionItems(env) });
     } catch (error) {
-      return json({ success: false, message: error && error.message ? error.message : '恢复默认菜单失败' }, 400);
+      return json({ success: false, message: error && error.message ? error.message : '恢复默认菜单失败' }, (error && error.status) || 400);
     }
   }
 

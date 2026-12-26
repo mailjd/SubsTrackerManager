@@ -1,4 +1,3 @@
-import {ensureLedgerSeed,allLedgerEntries} from '../../data/subscription-ledger.js';
 // 注：dashboard 业务逻辑较多，此处不启用 // @ts-check（依赖外部 currency 模块的复杂返回类型）
 /**
  * 仪表盘统计 handler
@@ -19,15 +18,14 @@ import {
   getExpenseByType,
   getExpenseByName
 } from '../../core/currency.js';
-import { getCurrentTimeInTimezone, MS_PER_DAY } from '../../core/time.js';
+import { getCurrentTimeInTimezone, getTimezoneDateParts, MS_PER_DAY } from '../../core/time.js';
 import * as schedulerLogsRepo from '../../data/scheduler-logs.repo.js';
+import { hasD1Binding } from '../../data/d1-schema.js';
+import { listLedgerEntriesSince } from '../../data/subscription-ledger.repo.js';
 
 async function handleDashboardStats(env, config) {
   try {
-    await ensureLedgerSeed(env);
     const subscriptions = await getAllSubscriptions(env);
-    const ledger=await allLedgerEntries(env);
-    const spendRows=ledger.map(e=>({...e.snapshot,paymentHistory:[{date:e.occurredAt,amount:e.snapshot.amount,currency:e.snapshot.currency||'CNY'}]}));
     const timezone = (config && config.TIMEZONE) || 'UTC';
 
     /** 本次：从结构化日志库读最新调度状态 */
@@ -61,12 +59,38 @@ async function handleDashboardStats(env, config) {
     }
 
     const rates = await getDynamicRates(env);
-    const monthlyExpense = calculateMonthlyExpense(spendRows, timezone, rates);
-    const yearlyExpense = calculateYearlyExpense(spendRows, timezone, rates);
-    const recentPayments = getRecentPayments(spendRows, timezone);
+    // Batch F：有 D1 時支出只讀帳本（含 legacy 回填與僅歷史金額），
+    // 無 D1 fallback 舊 paymentHistory 口徑；兩者永不相加，避免雙計。
+    let expenseSource = 'payment_history';
+    let expenseRecords = subscriptions;
+    if (hasD1Binding(env)) {
+      const nowParts = getTimezoneDateParts(new Date(), timezone);
+      const yearStart = `${nowParts.year}-01-01`;
+      const prevMonth = nowParts.month === 1
+        ? `${nowParts.year - 1}-12-01`
+        : `${nowParts.year}-${String(nowParts.month - 1).padStart(2, '0')}-01`;
+      const from = yearStart < prevMonth ? yearStart : prevMonth;
+      const buffered = new Date(`${from}T00:00:00Z`);
+      buffered.setUTCDate(buffered.getUTCDate() - 2);
+      const entries = await listLedgerEntriesSince(env, buffered.toISOString().slice(0, 10));
+      expenseRecords = entries.map((entry) => ({
+        name: entry.name,
+        customType: entry.customType,
+        currency: entry.currency,
+        paymentHistory: [{
+          amount: entry.amount,
+          date: entry.occurredAt,
+          note: entry.metadata?.note || ''
+        }]
+      }));
+      expenseSource = 'subscription_ledger';
+    }
+    const monthlyExpense = calculateMonthlyExpense(expenseRecords, timezone, rates);
+    const yearlyExpense = calculateYearlyExpense(expenseRecords, timezone, rates);
+    const recentPayments = getRecentPayments(expenseRecords, timezone);
     const upcomingRenewals = getUpcomingRenewals(subscriptions, timezone);
-    const expenseByType = getExpenseByType(spendRows, timezone, rates);
-    const expenseByName = getExpenseByName(spendRows, timezone, rates);
+    const expenseByType = getExpenseByType(expenseRecords, timezone, rates);
+    const expenseByName = getExpenseByName(expenseRecords, timezone, rates);
 
     const activeSubscriptions = subscriptions.filter((s) => s.isActive);
     const now = getCurrentTimeInTimezone(timezone);
@@ -94,7 +118,8 @@ async function handleDashboardStats(env, config) {
           schedulerStatus,
           schedulerStatusHistory,
           /** 新增：用户时区（前端可据此显示） */
-          timezone
+          timezone,
+          expenseSource
         }
       }),
       { headers: { 'Content-Type': 'application/json' } }

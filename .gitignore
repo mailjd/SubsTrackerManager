@@ -33,24 +33,3 @@ FULL_AUDIT_REPORT.md
 
 # 首次部署临时配置文件（脚本正常会自动删除）
 .substracker-bootstrap-config.json
-
-# Full encrypted backups and generated local-only deployment state
-.upgrade/
-upgrade-backups/
-wrangler.upgrade.json
-
-# Local-only legacy source repair snapshots (never production records)
-.compat-backups/
-
-# Python test-runner caches are not release source or backup data
-__pycache__/
-*.py[cod]
-
-# Local synthetic API regression outputs (never commit fixture databases)
-regression-output/
-
-# Local-only direct-release configuration (never commit runtime values)
-wrangler.direct.json
-
-# Local-only no-storage deployment configuration
-wrangler.unbound.json

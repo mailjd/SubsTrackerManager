@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>訂閱歷史 - 订阅管理系统</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+  ${themeResources}
+  <style>
+    /* 与其他 admin 页保持一致的小屏隐藏时钟规则 */
+    @media (max-width: 767px) {
+      #systemTimeDisplay { display: none !important; }
+    }
+    /* 訂閱歷史专用样式 */
+    .stat-card { background: #fff; border-radius: 12px; padding: 1rem 1.25rem; box-shadow: 0 2px 8px rgba(0,0,0,0.06); transition: transform 0.2s, box-shadow 0.2s; }
+    .stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(0,0,0,0.1); }
+    .currency-chip { display: inline-flex; align-items: center; gap: 0.35rem; background: #eef2ff; color: #4338ca; border-radius: 9999px; padding: 0.2rem 0.7rem; font-size: 0.85rem; font-weight: 600; }
+    .history-badge { display: inline-block; background: #f3f4f6; color: #374151; border-radius: 9999px; padding: 0.1rem 0.55rem; font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
+    .history-sub { color: #9ca3af; font-size: 0.75rem; margin-top: 0.15rem; }
+    .history-amount { font-weight: 700; color: #059669; white-space: nowrap; }
+    .pager-btn { transition: background-color 0.2s, color 0.2s, opacity 0.2s; }
+    .pager-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    /* 暗色模式覆寫（html.dark，與 theme-resources 變量對齊） */
+    html.dark .stat-card { background: var(--dark-bg-secondary); }
+    html.dark .currency-chip { background: rgba(99,102,241,0.2); color: #a5b4fc; }
+    html.dark .history-badge { background: #374151; color: #d1d5db; }
+    html.dark .history-sub { color: #6b7280; }
+    html.dark .history-amount { color: #34d399; }
+    html.dark #historyTable tbody tr:hover td { background: #273449; }
+    html.dark .pager-btn { background: #374151 !important; color: #e5e7eb !important; border-color: #4b5563 !important; }
+    html.dark .pager-btn:hover:not(:disabled) { background: #4b5563 !important; }
+    html.dark #historyErrorState { color: #f87171 !important; }
+    html.dark #historyEmptyState, html.dark #historyLoadingState { color: #9ca3af !important; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <div id="toast-container"></div>
+
+  <!-- 与 admin / config / dashboard / database / notify-logs 一致的顶部导航 -->
+  <nav class="bg-white shadow-md relative z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between h-16">
+        <div class="flex items-center shrink-0">
+          <div class="flex items-center">
+            <i class="fas fa-calendar-check text-indigo-600 text-2xl mr-2"></i>
+            <span class="font-bold text-xl text-gray-800">订阅管理系统</span>
+          </div>
+          <span id="systemTimeDisplay" class="ml-4 text-base text-indigo-600 font-normal hidden md:block pt-1"></span>
+        </div>
+
+        <div class="hidden md:flex items-center space-x-3 ml-auto">
+          <a href="/admin/dashboard" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-chart-line mr-1"></i>仪表盘
+          </a>
+          <a href="/admin" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-list mr-1"></i>订阅记录
+          </a>
+          <a href="/admin/history" class="text-indigo-600 border-b-2 border-indigo-600 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-receipt mr-1"></i>訂閱歷史
+          </a>
+          <a href="/admin/database" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-database mr-1"></i>Database
+          </a>
+          <a href="/admin/notify-logs" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-history mr-1"></i>通知历史
+          </a>
+          <a href="/admin/config" class="text-gray-700 hover:text-gray-900 border-b-2 border-transparent hover:border-gray-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-cog mr-1"></i>系统配置
+          </a>
+          <a href="/api/logout" class="text-gray-700 hover:text-red-600 border-b-2 border-transparent hover:border-red-300 px-3 py-2 rounded-md text-sm font-medium transition">
+            <i class="fas fa-sign-out-alt mr-1"></i>退出登录
+          </a>
+        </div>
+
+        <div class="flex items-center md:hidden ml-auto">
+          <button id="mobile-menu-btn" type="button" aria-expanded="false" aria-label="切换导航菜单"
+            class="text-gray-600 hover:text-indigo-600 focus:outline-none p-2 rounded-md hover:bg-gray-100 active:bg-gray-200 transition-colors">
+            <i class="fas fa-bars text-xl"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mobile-menu" class="hidden md:hidden bg-white border-t border-b border-gray-200 w-full">
+      <div class="px-4 pt-2 pb-4 space-y-2">
+        <div id="mobileTimeDisplay" class="px-3 py-2 text-xs text-indigo-600 text-right border-b border-gray-100 mb-2"></div>
+        <a href="/admin/dashboard" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 active:bg-indigo-100 transition-colors">
+          <i class="fas fa-chart-line w-6 text-center mr-2"></i>仪表盘
+        </a>
+        <a href="/admin" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 active:bg-indigo-100 transition-colors">
+          <i class="fas fa-list w-6 text-center mr-2"></i>订阅记录
+        </a>
+        <a href="/admin/history" class="block px-3 py-3 rounded-md text-base font-medium text-indigo-600 bg-indigo-50">
+          <i class="fas fa-receipt w-6 text-center mr-2"></i>訂閱歷史
+        </a>
+        <a href="/admin/database" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 active:bg-indigo-100 transition-colors">
+          <i class="fas fa-database w-6 text-center mr-2"></i>Database
+        </a>
+        <a href="/admin/notify-logs" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 active:bg-indigo-100 transition-colors">
+          <i class="fas fa-history w-6 text-center mr-2"></i>通知历史
+        </a>
+        <a href="/admin/config" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 active:bg-indigo-100 transition-colors">
+          <i class="fas fa-cog w-6 text-center mr-2"></i>系统配置
+        </a>
+        <a href="/api/logout" class="block px-3 py-3 rounded-md text-base font-medium text-gray-700 hover:bg-red-50 hover:text-red-600 active:bg-red-100 transition-colors">
+          <i class="fas fa-sign-out-alt w-6 text-center mr-2"></i>退出登录
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- 页面头部（与通知历史的 h2 + subtitle 模式一致） -->
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+      <div>
+        <h2 class="text-2xl font-bold text-gray-800">
+          <i class="fas fa-receipt text-indigo-600 mr-2"></i>訂閱歷史
+        </h2>
+        <p class="text-sm text-gray-500 mt-1">
+          累計歷史與訂閱記錄分開保存，舊付款記錄已回填至此；本頁唯讀，僅供查詢與匯出。
+        </p>
+      </div>
+      <button id="exportCsvBtn" type="button" class="btn-primary text-white px-4 py-2 rounded-md text-sm font-medium self-start md:self-auto">
+        <i class="fas fa-file-csv mr-1"></i>匯出 CSV
+      </button>
+    </div>
+
+    <!-- 合計 -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      <div class="stat-card text-center">
+        <div class="text-xs text-gray-500 uppercase font-medium tracking-wide">符合筆數</div>
+        <div id="totalCount" class="text-3xl font-bold text-gray-800 mt-1">-</div>
+      </div>
+      <div class="stat-card md:col-span-2">
+        <div class="text-xs text-gray-500 uppercase font-medium tracking-wide text-center md:text-left">金額合計（依貨幣）</div>
+        <div id="totalAmounts" class="flex flex-wrap gap-2 mt-2 justify-center md:justify-start">
+          <span class="text-sm text-gray-400">-</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 篩選條 -->
+    <div class="bg-white rounded-lg shadow-md p-4 mb-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="lg:col-span-2">
+          <label for="filterQ" class="block text-xs font-medium text-gray-600 mb-1">搜尋</label>
+          <input id="filterQ" type="text" placeholder="訂閱名稱 / 帳號 / 使用人…" autocomplete="off"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+        </div>
+        <div>
+          <label for="filterType" class="block text-xs font-medium text-gray-600 mb-1">類型</label>
+          <input id="filterType" type="text" placeholder="自由輸入，如：开会员" autocomplete="off"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+        </div>
+        <div>
+          <label for="filterFrom" class="block text-xs font-medium text-gray-600 mb-1">起始日期</label>
+          <input id="filterFrom" type="date"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+        </div>
+        <div>
+          <label for="filterTo" class="block text-xs font-medium text-gray-600 mb-1">結束日期</label>
+          <input id="filterTo" type="date"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+        </div>
+        <div>
+          <label for="filterSort" class="block text-xs font-medium text-gray-600 mb-1">排序</label>
+          <select id="filterSort" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+            <option value="occurred_desc" selected>日期：新 → 舊</option>
+            <option value="occurred_asc">日期：舊 → 新</option>
+            <option value="amount_desc">金額：高 → 低</option>
+            <option value="amount_asc">金額：低 → 高</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button id="searchBtn" type="button" class="btn-primary text-white px-4 py-2 rounded-md text-sm font-medium">
+          <i class="fas fa-search mr-1"></i>查詢
+        </button>
+        <button id="resetBtn" type="button" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
+          <i class="fas fa-undo mr-1"></i>重置
+        </button>
+      </div>
+    </div>
+
+    <!-- 主表格（唯讀） -->
+    <div class="bg-white rounded-lg shadow-md overflow-hidden">
+      <div class="overflow-x-auto">
+        <table id="historyTable" class="min-w-full divide-y divide-gray-200 text-sm">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">日期</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">訂閱名稱</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">類型</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">帳號 / 序號</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">使用人</th>
+              <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">金額</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">週期</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">到期日</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">事件 / 來源</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody" class="divide-y divide-gray-200 bg-white">
+            <tr><td id="historyLoadingState" colspan="9" class="px-4 py-12 text-center text-gray-400">載入中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 分頁 -->
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-gray-200">
+        <div class="flex items-center gap-2 text-sm text-gray-600">
+          <label for="pageSizeSelect">每頁</label>
+          <select id="pageSizeSelect" class="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
+            <option value="20" selected>20</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+          <span>筆</span>
+        </div>
+        <div id="pageInfo" class="text-sm text-gray-600">第 - / - 頁，共 - 筆</div>
+        <div class="flex items-center gap-2">
+          <button id="prevPageBtn" type="button" disabled class="pager-btn px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">
+            <i class="fas fa-chevron-left mr-1"></i>上一頁
+          </button>
+          <button id="nextPageBtn" type="button" disabled class="pager-btn px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">
+            下一頁<i class="fas fa-chevron-right ml-1"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/lib/api-client.js"></script>
+  <script>
+    /**
+     * 訂閱歷史頁腳本（唯讀）
+     *
+     * 數據源（後端契約）：
+     *   GET /api/subscription-ledger?q=&type=&from=&to=&sort=&page=&pageSize=
+     *     -> { success, items, total, page, pageSize, totalPages,
+     *          totals: { count, amountByCurrency } }
+     *   GET /api/subscription-ledger/export?q=&type=&from=&to=  (CSV 下載)
+     */
+    var state = { page: 1, pageSize: 20, total: 0, totalPages: 0, loading: false };
+    var requestSeq = 0;
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    var CURRENCY_SYMBOLS = { CNY: '¥', RMB: '¥', USD: '$', HKD: 'HK$', TWD: 'NT$', EUR: '€', GBP: '£', JPY: '¥' };
+
+    function formatAmount(amount, currency) {
+      if (amount == null || amount === '' || !isFinite(Number(amount))) return '-';
+      var code = String(currency || 'CNY').toUpperCase();
+      var num = Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var symbol = CURRENCY_SYMBOLS[code] || '';
+      return (symbol ? symbol + ' ' : '') + num + ' ' + code;
+    }
+
+    function formatDate(value) {
+      if (!value) return '-';
+      var s = String(value);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      var d = new Date(s);
+      if (isNaN(d.getTime())) return s;
+      return d.toLocaleString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function formatDay(value) {
+      if (!value) return '-';
+      var s = String(value);
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      var d = new Date(s);
+      return isNaN(d.getTime()) ? s : d.toLocaleDateString('zh-CN');
+    }
+
+    var PERIOD_UNIT_LABELS = { single: '一次性', day: '天', month: '月', year: '年' };
+
+    function formatPeriod(item) {
+      var unit = item && item.periodUnit ? String(item.periodUnit) : '';
+      if (!unit) return '-';
+      if (unit === 'single') return PERIOD_UNIT_LABELS.single;
+      var label = PERIOD_UNIT_LABELS[unit] || unit;
+      var value = item.periodValue == null || item.periodValue === '' ? '' : String(item.periodValue);
+      return value ? value + ' ' + label : label;
+    }
+
+    var EVENT_LABELS = {
+      create: '新增', created: '新增', update: '更新', updated: '更新',
+      auto_renew: '自動續訂', auto_renewal: '自動續訂', renewal: '續訂', renew: '續訂',
+      import: '匯入', backfill: '舊付款回填', legacy_payment: '舊付款回填',
+      payment_history_backfill: '舊付款回填', manual: '手動', sync: '同步',
+      bulk_sync: '批量同步', payment: '付款',
+      membership_create: '開會員新建', membership_update: '開會員更新',
+      history_only: '僅歷史', manual_renew: '手動續訂',
+      manual_create: '手動新增', excel_import: 'Excel 匯入',
+      scheduler: '排程自動續訂'
+    };
+
+    function eventLabel(value) {
+      if (!value) return '';
+      var key = String(value);
+      return EVENT_LABELS[key] || key;
+    }
+
+    function currentFilters() {
+      return {
+        q: document.getElementById('filterQ').value.trim(),
+        type: document.getElementById('filterType').value.trim(),
+        from: document.getElementById('filterFrom').value,
+        to: document.getElementById('filterTo').value,
+        sort: document.getElementById('filterSort').value
+      };
+    }
+
+    function setLoading(loading) {
+      state.loading = loading;
+      document.getElementById('searchBtn').disabled = loading;
+      document.getElementById('exportCsvBtn').disabled = loading;
+      updatePager();
+    }
+
+    function updatePager() {
+      var page = state.totalPages > 0 ? state.page : 0;
+      document.getElementById('pageInfo').textContent =
+        '第 ' + page + ' / ' + state.totalPages + ' 頁，共 ' + state.total + ' 筆';
+      document.getElementById('prevPageBtn').disabled = state.loading || state.page <= 1;
+      document.getElementById('nextPageBtn').disabled =
+        state.loading || state.totalPages === 0 || state.page >= state.totalPages;
+    }
+
+    function renderTotals(totals, total) {
+      var count = totals && totals.count != null ? Number(totals.count) : total;
+      document.getElementById('totalCount').textContent = isFinite(count) ? count.toLocaleString('zh-CN') : '-';
+      var byCurrency = (totals && totals.amountByCurrency) || {};
+      var codes = Object.keys(byCurrency).sort();
+      var box = document.getElementById('totalAmounts');
+      if (codes.length === 0) {
+        box.innerHTML = '<span class="text-sm text-gray-400">無金額合計</span>';
+        return;
+      }
+      box.innerHTML = codes.map(function (code) {
+        return '<span class="currency-chip">' + escapeHtml(formatAmount(byCurrency[code], code)) + '</span>';
+      }).join('');
+    }
+
+    function renderRows(items) {
+      var tbody = document.getElementById('historyBody');
+      if (!items || items.length === 0) {
+        tbody.innerHTML = '<tr><td id="historyEmptyState" colspan="9" class="px-4 py-12 text-center text-gray-400">'
+          + '<i class="fas fa-receipt text-3xl block mb-2 opacity-50"></i>沒有符合條件的歷史記錄</td></tr>';
+        return;
+      }
+      tbody.innerHTML = items.map(function (item) {
+        var nameSub = [item.memberLevel, item.category].filter(Boolean).join(' · ');
+        var accountSub = item.accountSerial ? '序號：' + item.accountSerial : '';
+        var pointsSub = item.points != null && item.points !== '' ? '點數：' + item.points : '';
+        var eventText = eventLabel(item.eventType);
+        var sourceText = eventLabel(item.source);
+        var eventCell = eventText
+          ? '<span class="history-badge">' + escapeHtml(eventText) + '</span>'
+          : '<span class="text-gray-400">-</span>';
+        if (sourceText && sourceText !== eventText) {
+          eventCell += '<div class="history-sub">' + escapeHtml(sourceText) + '</div>';
+        }
+        return '<tr class="hover:bg-gray-50">'
+          + '<td class="px-4 py-3 align-top whitespace-nowrap font-mono text-xs">' + escapeHtml(formatDate(item.occurredAt || item.recordedAt || item.startDate)) + '</td>'
+          + '<td class="px-4 py-3 align-top font-medium text-gray-800">' + escapeHtml(item.name || '-')
+          + (nameSub ? '<div class="history-sub font-normal">' + escapeHtml(nameSub) + '</div>' : '') + '</td>'
+          + '<td class="px-4 py-3 align-top">' + (item.customType
+              ? '<span class="history-badge">' + escapeHtml(item.customType) + '</span>'
+              : '<span class="text-gray-400">-</span>') + '</td>'
+          + '<td class="px-4 py-3 align-top">' + escapeHtml(item.account || '-')
+          + (accountSub ? '<div class="history-sub">' + escapeHtml(accountSub) + '</div>' : '') + '</td>'
+          + '<td class="px-4 py-3 align-top">' + escapeHtml(item.user || '-') + '</td>'
+          + '<td class="px-4 py-3 align-top text-right"><span class="history-amount">' + escapeHtml(formatAmount(item.amount, item.currency)) + '</span>'
+          + (pointsSub ? '<div class="history-sub">' + escapeHtml(pointsSub) + '</div>' : '') + '</td>'
+          + '<td class="px-4 py-3 align-top whitespace-nowrap">' + escapeHtml(formatPeriod(item)) + '</td>'
+          + '<td class="px-4 py-3 align-top whitespace-nowrap">' + escapeHtml(formatDay(item.expiryDate)) + '</td>'
+          + '<td class="px-4 py-3 align-top">' + eventCell + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+
+    function renderError(message) {
+      document.getElementById('historyBody').innerHTML =
+        '<tr><td id="historyErrorState" colspan="9" class="px-4 py-12 text-center text-red-500">'
+        + '<i class="fas fa-exclamation-circle text-3xl block mb-2 opacity-70"></i>'
+        + '載入失敗：' + escapeHtml(message || '未知錯誤') + '</td></tr>';
+      document.getElementById('totalCount').textContent = '-';
+      document.getElementById('totalAmounts').innerHTML = '<span class="text-sm text-gray-400">-</span>';
+      state.total = 0;
+      state.totalPages = 0;
+      updatePager();
+    }
+
+    async function loadHistory() {
+      var filters = currentFilters();
+      if (filters.from && filters.to && filters.from > filters.to) {
+        renderError('起始日期不可晚於結束日期');
+        return;
+      }
+      var seq = ++requestSeq;
+      setLoading(true);
+      document.getElementById('historyBody').innerHTML =
+        '<tr><td id="historyLoadingState" colspan="9" class="px-4 py-12 text-center text-gray-400">'
+        + '<i class="fas fa-spinner fa-spin mr-2"></i>載入中…</td></tr>';
+      try {
+        var params = { sort: filters.sort, page: state.page, pageSize: state.pageSize };
+        if (filters.q) params.q = filters.q;
+        if (filters.type) params.type = filters.type;
+        if (filters.from) params.from = filters.from;
+        if (filters.to) params.to = filters.to;
+        var data = await ApiClient.get('/api/subscription-ledger', params);
+        if (seq !== requestSeq) return;
+        if (!data || data.success === false) {
+          throw new Error((data && data.message) || '載入失敗');
+        }
+        var items = Array.isArray(data.items) ? data.items : [];
+        state.total = Number(data.total) || 0;
+        state.totalPages = Number(data.totalPages) || 0;
+        state.page = Number(data.page) || state.page;
+        if (data.pageSize) state.pageSize = Number(data.pageSize);
+        // 篩選後頁碼超出範圍時，回到最後一頁重載一次
+        if (state.totalPages > 0 && state.page > state.totalPages) {
+          state.page = state.totalPages;
+          setLoading(false);
+          return loadHistory();
+        }
+        renderTotals(data.totals, state.total);
+        renderRows(items);
+      } catch (err) {
+        if (seq !== requestSeq) return;
+        renderError(err && err.message ? err.message : String(err));
+      } finally {
+        if (seq === requestSeq) setLoading(false);
+      }
+    }
+
+    function exportCsv() {
+      var filters = currentFilters();
+      if (filters.from && filters.to && filters.from > filters.to) {
+        renderError('起始日期不可晚於結束日期');
+        return;
+      }
+      var params = new URLSearchParams();
+      if (filters.q) params.set('q', filters.q);
+      if (filters.type) params.set('type', filters.type);
+      if (filters.from) params.set('from', filters.from);
+      if (filters.to) params.set('to', filters.to);
+      var qs = params.toString();
+      window.location.href = '/api/subscription-ledger/export' + (qs ? '?' + qs : '');
+    }
+
+    function resetFilters() {
+      document.getElementById('filterQ').value = '';
+      document.getElementById('filterType').value = '';
+      document.getElementById('filterFrom').value = '';
+      document.getElementById('filterTo').value = '';
+      document.getElementById('filterSort').value = 'occurred_desc';
+      state.page = 1;
+      loadHistory();
+    }
+
+    // ─── 事件綁定 ───
+    document.getElementById('searchBtn').addEventListener('click', function () {
+      state.page = 1;
+      loadHistory();
+    });
+    document.getElementById('resetBtn').addEventListener('click', resetFilters);
+    document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+    document.getElementById('filterSort').addEventListener('change', function () {
+      state.page = 1;
+      loadHistory();
+    });
+    ['filterQ', 'filterType'].forEach(function (id) {
+      document.getElementById(id).addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          state.page = 1;
+          loadHistory();
+        }
+      });
+    });
+    document.getElementById('pageSizeSelect').addEventListener('change', function (e) {
+      state.pageSize = Number(e.target.value) || 20;
+      state.page = 1;
+      loadHistory();
+    });
+    document.getElementById('prevPageBtn').addEventListener('click', function () {
+      if (state.page > 1) {
+        state.page -= 1;
+        loadHistory();
+      }
+    });
+    document.getElementById('nextPageBtn').addEventListener('click', function () {
+      if (state.page < state.totalPages) {
+        state.page += 1;
+        loadHistory();
+      }
+    });
+
+    // ─── 實時時鐘（與 dashboard 一致的本地時區實現）───
+    function showSystemTime() {
+      try {
+        var localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        function formatTimezoneDisplay(tz) {
+          try {
+            var now = new Date();
+            var dtf = new Intl.DateTimeFormat('en-US', {
+              timeZone: tz, hour12: false,
+              year: 'numeric', month: '2-digit', day: '2-digit',
+              hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+            var parts = dtf.formatToParts(now);
+            var get = function (type) { return Number(parts.find(function (x) { return x.type === type; }).value); };
+            var target = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+            var offset = Math.round((target - now.getTime()) / (1000 * 60 * 60));
+            var offsetStr = offset >= 0 ? '+' + offset : offset;
+            return tz + ' (UTC' + offsetStr + ')';
+          } catch (e) {
+            return tz;
+          }
+        }
+        function update() {
+          var now = new Date();
+          var timeStr = now.toLocaleString('zh-CN', {
+            timeZone: localTimezone,
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+          });
+          var tzStr = formatTimezoneDisplay(localTimezone);
+          var el = document.getElementById('systemTimeDisplay');
+          var mob = document.getElementById('mobileTimeDisplay');
+          if (el) el.textContent = timeStr + '  ' + tzStr;
+          if (mob) mob.textContent = timeStr + ' ' + tzStr;
+        }
+        update();
+        setInterval(update, 1000);
+      } catch (e) { /* ignore */ }
+    }
+
+    // ─── 行動版選單（與其他 admin 頁一致的實現）───
+    function setupMobileMenu() {
+      var btn = document.getElementById('mobile-menu-btn');
+      var menu = document.getElementById('mobile-menu');
+      if (!btn || !menu) return;
+      var sync = function () {
+        var icon = btn.querySelector('i');
+        var isHidden = menu.classList.contains('hidden');
+        btn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+        if (icon) {
+          icon.classList.toggle('fa-bars', isHidden);
+          icon.classList.toggle('fa-times', !isHidden);
+        }
+      };
+      btn.addEventListener('click', function () { menu.classList.toggle('hidden'); sync(); });
+      menu.querySelectorAll('a').forEach(function (link) {
+        link.addEventListener('click', function () { menu.classList.add('hidden'); sync(); });
+      });
+      document.addEventListener('click', function (e) {
+        if (menu.classList.contains('hidden')) return;
+        if (btn.contains(e.target) || menu.contains(e.target)) return;
+        menu.classList.add('hidden'); sync();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+          menu.classList.add('hidden'); sync();
+        }
+      });
+      sync();
+    }
+
+    // ─── 啟動 ───
+    setupMobileMenu();
+    showSystemTime();
+    loadHistory();
+  </script>
+</body>
+</html>

@@ -1,5 +1,3 @@
-import {collectSubscriptionInventory} from './upgrade-reconcile.js';
-import { ensureLedgerSeed, isMembership, makeLedgerEntry, hashInput, commitLedgerAndCurrent } from './subscription-ledger.js';
 // 注：本文件暂不启用 // @ts-check，因 lunar 库返回类型分支较多，类型清理推迟到后续 Task。
 /**
  * 订阅业务层
@@ -38,6 +36,14 @@ import {
   getCurrentSubscriptionSnapshot,
   listCurrentSubscriptionSnapshots
 } from './subscription-history.repo.js';
+import {
+  appendLedgerEntries,
+  ensureLedgerBackfill,
+  hasLedgerEntry,
+  ledgerHashHex,
+  markLedgerBackfillDirty
+} from './subscription-ledger.repo.js';
+import { hasD1Binding } from './d1-schema.js';
 
 /**
  * 裁剪支付历史，保留 1 条 initial + 最近 N 条其他记录。
@@ -88,6 +94,43 @@ function parseOptionalDateInTimezone(value, timezone) {
   if (value == null || value === '') return null;
   const parsed = parseDateInputInTimezone(value, timezone);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+
+function stableSubscriptionSnapshot(value) {
+  if (Array.isArray(value)) return value.map(stableSubscriptionSnapshot);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] !== undefined) out[key] = stableSubscriptionSnapshot(value[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+function subscriptionUpdateIsUnchanged(existing, merged, editOptions = {}) {
+  const ignored = new Set([
+    'updatedAt', 'password', 'passwordEncrypted',
+    'reminderRules', 'reminderRulesSummary'
+  ]);
+  const pick = (source) => {
+    const out = {};
+    for (const [key, value] of Object.entries(source || {})) {
+      if (!ignored.has(key) && value !== undefined) out[key] = value;
+    }
+    return stableSubscriptionSnapshot(out);
+  };
+  if (JSON.stringify(pick(existing)) !== JSON.stringify(pick(merged))) return false;
+  if (Array.isArray(editOptions.reminderRules)) {
+    const existingRules = Array.isArray(existing.reminderRules) ? existing.reminderRules : null;
+    // Without a rule snapshot on the current record we cannot prove the
+    // submitted rules are unchanged here; the API handler checks the repo
+    // before deciding whether a reminder write is needed.
+    if (existingRules && JSON.stringify(stableSubscriptionSnapshot(existingRules)) !==
+        JSON.stringify(stableSubscriptionSnapshot(editOptions.reminderRules))) return false;
+  }
+  return true;
 }
 
 function normalizeSubscriptionUsers(value) {
@@ -142,8 +185,18 @@ function chooseNewerSubscriptionSnapshot(kvValue, d1Value) {
 async function getAllSubscriptions(env) {
   try {
     const { listForSubscription, formatRulesSummary, legacyFieldToRule } = await import('./reminders.repo.js');
-    let subs = (await collectSubscriptionInventory(env)).current;
-    subs = subs.filter(isMembership);
+    let subs = await subRepo.listAll(env);
+    // Cloudflare KV 为最终一致性。部署在多个边缘节点时，刚保存后重新 GET 可能短暂读到旧值。
+    // 若已绑定 D1，用较新的 current 快照覆盖同 ID 的 KV 旧快照，保证表格保存后刷新仍读取已持久化值。
+    try {
+      const d1Rows = await listCurrentSubscriptionSnapshots(env);
+      if (d1Rows.length) {
+        const d1ById = new Map(d1Rows.map((item) => [String(item.id || ''), item]));
+        subs = subs.map((item) => chooseNewerSubscriptionSnapshot(item, d1ById.get(String(item.id || ''))));
+      }
+    } catch (error) {
+      console.warn('[subscriptions] D1 当前快照协调失败，继续使用 KV:', error?.message || error);
+    }
     return Promise.all(
       subs.map(async (sub) => {
         const hasSnapshotRules = Array.isArray(sub.reminderRules);
@@ -160,7 +213,7 @@ async function getAllSubscriptions(env) {
     );
   } catch (error) {
     console.error('[subscriptions] 读取列表失败:', error);
-    throw error; // an incomplete read is not an empty database
+    return [];
   }
 }
 
@@ -240,7 +293,7 @@ async function createSubscription(subscription, env, options = {}) {
     const effectivePeriodUnit = subscription.periodUnit || 'month';
     const isSinglePeriod = effectivePeriodUnit === 'single';
     let useLunar = !isSinglePeriod && !!subscription.useLunar;
-    if (useLunar && !options.preserveEnteredDates) {
+    if (useLunar) {
       const expiryParts = getTimezoneDateParts(expiryDate, timezone);
       let lunar = lunarCalendar.solar2lunar(
         expiryParts.year,
@@ -249,7 +302,7 @@ async function createSubscription(subscription, env, options = {}) {
       );
 
       if (lunar && subscription.periodValue && subscription.periodUnit) {
-        while (!options.preserveEnteredDates && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight) {
           lunar = lunarBiz.addLunarPeriod(lunar, subscription.periodValue, effectivePeriodUnit);
           const solar = lunarBiz.lunar2solar(lunar);
           expiryDate = buildTimezoneDate(solar.year, solar.month, solar.day, timezone);
@@ -257,7 +310,7 @@ async function createSubscription(subscription, env, options = {}) {
       }
     } else {
       if (!isSinglePeriod && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && subscription.periodValue && effectivePeriodUnit) {
-        while (!options.preserveEnteredDates && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight) {
           const endOfMonth = !!subscription.endOfMonth && !useLunar;
           expiryDate = addCalendarPeriodInTimezone(
             expiryDate,
@@ -324,7 +377,7 @@ async function createSubscription(subscription, env, options = {}) {
             ]
           : [],
       isActive: subscription.isActive !== false,
-      autoRenew: isSinglePeriod ? false : subscription.autoRenew !== undefined ? !!subscription.autoRenew : (subscription.subscriptionMode || 'cycle') === 'cycle',
+      autoRenew: isSinglePeriod ? false : subscription.autoRenew !== false,
       useLunar: useLunar,
       createdAt: createdAtIso,
       updatedAt: createdAtIso
@@ -339,7 +392,6 @@ async function createSubscription(subscription, env, options = {}) {
       }
     }
 
-    if (options.prepareOnly) return {success:true,subscription:newSubscription};
     await subRepo.save(env, newSubscription);
     await syncFromSubscription(env, newSubscription, {
       action: options.historyAction === 'import' ? 'subscription_import' : 'subscription_create',
@@ -442,11 +494,16 @@ async function updateSubscription(id, subscription, env, editOptions = {}) {
     const reminderSetting = resolveReminderSetting(reminderSource);
 
     const newAmount = subscription.amount !== undefined ? subscription.amount : existing.amount;
-    let paymentHistory = existing.paymentHistory || [];
+    let paymentHistory = JSON.parse(JSON.stringify(existing.paymentHistory || []));
 
+    if (editOptions.appendPayment) {
+      paymentHistory.push(editOptions.appendPayment);
+      const limit = config.PAYMENT_HISTORY_LIMIT || 100;
+      paymentHistory = trimPaymentHistory(paymentHistory, limit);
+    }
     const hasInitialPayment = paymentHistory.some((p) => p.type === 'initial');
-    const amountChanged = newAmount !== existing.amount ||
-      (subscription.currency !== undefined && subscription.currency !== existing.currency);
+    const amountChanged = !editOptions.appendPayment && (newAmount !== existing.amount ||
+      (subscription.currency !== undefined && subscription.currency !== existing.currency));
 
     if (amountChanged && hasInitialPayment) {
       const idx = paymentHistory.findIndex((p) => p.type === 'initial');
@@ -479,7 +536,7 @@ async function updateSubscription(id, subscription, env, editOptions = {}) {
         subscription.category !== undefined
           ? subscription.category.trim()
           : existing.category || '',
-      memberLevel: isExpiredAfterUpdate
+      memberLevel: isExpiredAfterUpdate && !editOptions.preserveEnteredDates
         ? 'Free'
         : subscription.memberLevel !== undefined
           ? String(subscription.memberLevel || '').trim()
@@ -520,10 +577,11 @@ async function updateSubscription(id, subscription, env, editOptions = {}) {
       reminderValue: reminderSetting.value,
       reminderDays: reminderSetting.unit === 'day' ? reminderSetting.value : undefined,
       reminderHours: reminderSetting.unit === 'hour' ? reminderSetting.value : undefined,
-      notes: subscription.notes || '',
+      notes: subscription.notes !== undefined ? subscription.notes : (existing.notes || ''),
       amount: newAmount,
       currency: subscription.currency || existing.currency || 'CNY',
       lastPaymentDate:
+        editOptions.appendPayment?.date ||
         existing.lastPaymentDate ||
         existing.startDate ||
         existing.createdAt ||
@@ -552,9 +610,11 @@ async function updateSubscription(id, subscription, env, editOptions = {}) {
       const mismatchedFields = mismatchedTableFields(merged, editOptions.expectedChanges, timezone);
       if (mismatchedFields.length) {
         return { success: false, code: 'table_value_conflict', mismatchedFields,
-          message: '修改与业务规则冲突，未写入：' + mismatchedFields.join('、') +
-            (mismatchedFields.includes('memberLevel') ? '（已过期记录的会员级别必须为 Free；请先修改到期日期）' : '') };
+          message: '修改与业务规则冲突，未写入：' + mismatchedFields.join('、') };
       }
+    }
+    if (!editOptions.appendPayment && editOptions.preserveEnteredDates && subscriptionUpdateIsUnchanged(existing, merged, editOptions)) {
+      return { success: true, subscription: existing, unchanged: true };
     }
     const accountChanged = merged.account !== existing.account || merged.accountSerial !== existing.accountSerial;
     if (merged.account && merged.accountSerial && (!editOptions.preserveEnteredDates || accountChanged)) {
@@ -620,8 +680,6 @@ async function deleteSubscription(id, env) {
  */
 async function manualRenewSubscription(id, env, options = {}) {
   try {
-    // Preserve legacy payments before first direct renewal can replace its current snapshot.
-    await ensureLedgerSeed(env);
     const subscription = await subRepo.getById(env, id);
     if (!subscription) return { success: false, message: '订阅不存在' };
 
@@ -678,7 +736,7 @@ async function manualRenewSubscription(id, env, options = {}) {
     }
 
     const paymentRecord = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       date: paymentDate.toISOString(),
       amount,
       currency: subscription.currency || 'CNY',
@@ -701,14 +759,29 @@ async function manualRenewSubscription(id, env, options = {}) {
       updatedAt: now.utc.toISOString()
     };
 
-    const idempotentRenewalId='manual-renew:'+updated.id+':'+updated.expiryDate;
-    await commitLedgerAndCurrent(env,[makeLedgerEntry(updated,{id:idempotentRenewalId,source:'manual_renew',occurredAt:updated.startDate,inputHash:await hashInput({id:idempotentRenewalId})})],{...updated,workflowVersion:3319});
+    try { await ensureLedgerBackfill(env); } catch (error) { console.error('[ledger] 手動續訂前回填失敗:', error); }
+    await subRepo.save(env, updated);
     await recordSubscriptionChange(env, 'renew', updated, {
       paymentDate: paymentDate.toISOString(),
       periodMultiplier
     });
 
-    return { success: true, subscription: updated, message: '续订成功' };
+    let ledgerFailed = false;
+    const ledgerEntry = buildLedgerEntry({
+      record: updated, eventType: 'manual_renew', source: 'manual_renew',
+      idempotencyKey: `manual_renew:${updated.id}:${paymentRecord.id}`,
+      occurredAt: paymentRecord.date, amount, currency: paymentRecord.currency,
+      metadata: { paymentId: String(paymentRecord.id), periodMultiplier, note }
+    });
+    try {
+      const appended = await appendLedgerEntries(env, [ledgerEntry]);
+      if (appended.skipped) ledgerFailed = true;
+    } catch (error) {
+      console.error('[ledger] 手動續訂入帳失敗（續訂已完成）:', error);
+      ledgerFailed = true;
+      await markLedgerBackfillDirty(env);
+    }
+    return { success: true, subscription: updated, message: '续订成功', ledgerEntry, ...(ledgerFailed ? { ledgerFailed: true } : {}) };
   } catch (error) {
     console.error('手动续订失败:', error);
     return { success: false, message: '续订失败: ' + (error && error.message ? error.message : error) };
@@ -926,6 +999,247 @@ async function toggleSubscriptionStatus(id, isActive, env) {
   }
 }
 
+/** Batch F：訂閱類型是否為「开会员」（接受繁體「開會員」）。 */
+function isMembershipType(customType) {
+  return ['开会员', '開會員'].includes(String(customType || '').trim());
+}
+
+function ledgerText(value) { return String(value == null ? '' : value).trim(); }
+function ledgerNorm(value) { return ledgerText(value).toLowerCase(); }
+function isNonEmptyValue(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value.trim() !== '';
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+function buildLedgerEntry({ record, input, eventType, source, idempotencyKey, occurredAt, amount, currency, metadata }) {
+  const base = record || input || {};
+  const users = Array.isArray(base.users) ? base.users.join(',') : ledgerText(base.users ?? base.user);
+  return {
+    idempotencyKey,
+    eventType,
+    source,
+    subscriptionId: record?.id ? String(record.id) : null,
+    name: ledgerText(base.name),
+    customType: ledgerText(base.customType),
+    category: ledgerText(base.category),
+    memberLevel: ledgerText(base.memberLevel),
+    points: base.points === '' || base.points == null ? null : Number(base.points),
+    account: ledgerText(base.account),
+    accountSerial: ledgerText(base.accountSerial),
+    user: users,
+    amount: amount === '' || amount == null ? null : Number(amount),
+    currency: ledgerText(currency || base.currency) || 'CNY',
+    periodValue: base.periodValue === '' || base.periodValue == null ? null : Number(base.periodValue),
+    periodUnit: ledgerText(base.periodUnit),
+    startDate: ledgerText(base.startDate) || null,
+    expiryDate: ledgerText(base.expiryDate) || null,
+    occurredAt: ledgerText(occurredAt) || new Date().toISOString(),
+    recordedAt: new Date().toISOString(),
+    snapshot: {
+      subscription: {
+        id: record?.id ? String(record.id) : null,
+        name: ledgerText(base.name), customType: ledgerText(base.customType),
+        category: ledgerText(base.category), memberLevel: ledgerText(base.memberLevel),
+        points: base.points === '' || base.points == null ? null : Number(base.points),
+        account: ledgerText(base.account), accountSerial: ledgerText(base.accountSerial),
+        users: base.users ?? null,
+        amount: amount === '' || amount == null ? null : Number(amount),
+        currency: ledgerText(currency || base.currency) || 'CNY',
+        periodValue: base.periodValue === '' || base.periodValue == null ? null : Number(base.periodValue),
+        periodUnit: ledgerText(base.periodUnit),
+        startDate: ledgerText(base.startDate) || null,
+        expiryDate: ledgerText(base.expiryDate) || null,
+        subscriptionMode: ledgerText(base.subscriptionMode),
+        notes: ledgerText(base.notes)
+      }
+    },
+    metadata: metadata || {}
+  };
+}
+
+function importRowIdempotencyKey(input) {
+  const fields = ['name','account','accountSerial','memberLevel','points','users','customType','category','amount','currency','subscriptionMode','startDate','periodValue','periodUnit','expiryDate','useLunar','endOfMonth','isActive','autoRenew','notes'];
+  const stable = {};
+  for (const field of fields) {
+    let value = input?.[field];
+    if (Array.isArray(value)) value = value.join(',');
+    stable[field] = typeof value === 'string' ? value.trim() : (value ?? null);
+  }
+  return `import:${ledgerHashHex(JSON.stringify(stable))}`;
+}
+
+function findMembershipMatches(existingList, input) {
+  const name = ledgerNorm(input.name);
+  const account = ledgerNorm(input.account);
+  const serial = ledgerNorm(input.accountSerial);
+  const sameName = (existingList || []).filter((item) => ledgerNorm(item?.name) === name);
+  if (account) {
+    const byAccount = sameName.filter((item) => ledgerNorm(item?.account) === account);
+    if (byAccount.length) return byAccount;
+  }
+  if (serial && serial !== '配音供应商') {
+    return sameName.filter((item) => ledgerNorm(item?.accountSerial) === serial);
+  }
+  return [];
+}
+
+/**
+ * Batch F 寫入路由：新增/匯入統一入口。
+ * - 开会员/開會員：配對既有記錄則更新（非空覆寫、空欄保留、提醒保留、
+ *   paymentHistory 追加），未命中新建；兩者都追加帳本。
+ * - 其他類型（含空類型）：只寫帳本，不建目前記錄/提醒；無 D1 時失敗，
+ *   避免資料遺失。
+ * outcome: created|updated|history_only|duplicate|conflict|failed
+ */
+async function addSubscriptionRecord(input, env, options = {}) {
+  const source = options.source || 'manual_create';
+  const subscription = { ...(input || {}) };
+  delete subscription.clientRequestId;
+  delete subscription.importAccountToDatabase;
+  if (!ledgerText(subscription.name) || !ledgerText(subscription.expiryDate)) {
+    return { success: false, outcome: 'failed', message: '缺少必填字段' };
+  }
+  const membership = isMembershipType(subscription.customType);
+  const idempotencyKey = options.idempotencyKey ||
+    (source === 'excel_import' ? importRowIdempotencyKey(subscription)
+      : options.clientRequestId ? `manual_create:${options.clientRequestId}`
+      : `manual_create:${crypto.randomUUID()}`);
+
+  // 先增量回填舊 paymentHistory，避免新付款與 legacy 回填重複/漏帳。
+  try { await ensureLedgerBackfill(env); } catch (error) {
+    console.error('[ledger] 回填失敗:', error);
+    if (!membership) return { success: false, outcome: 'failed', code: 'ledger_unavailable', message: '訂閱歷史寫入失敗：' + (error?.message || error) };
+  }
+
+  const existingList = options.existingSubscriptions || await subRepo.listAll(env);
+  const matches = membership ? findMembershipMatches(existingList, subscription) : [];
+
+  if (hasD1Binding(env)) {
+    try {
+      if (await hasLedgerEntry(env, idempotencyKey)) {
+        return {
+          success: true, outcome: 'duplicate', duplicate: true,
+          subscription: matches.length === 1 ? matches[0] : null,
+          message: '重複記錄，已跳過（帳本已有此筆）'
+        };
+      }
+    } catch (error) {
+      console.error('[ledger] 判重查詢失敗:', error);
+      if (!membership) return { success: false, outcome: 'failed', code: 'ledger_unavailable', message: '訂閱歷史寫入失敗：' + (error?.message || error) };
+    }
+  }
+
+  if (!membership) {
+    if (!hasD1Binding(env)) {
+      return { success: false, outcome: 'failed', code: 'ledger_unavailable', message: '非「开会员」只寫入訂閱歷史，但 D1 未綁定，無法保存歷史' };
+    }
+    const entry = buildLedgerEntry({
+      input: subscription, eventType: 'history_only', source, idempotencyKey,
+      occurredAt: ledgerText(subscription.startDate) || new Date().toISOString(),
+      amount: subscription.amount, currency: subscription.currency,
+      metadata: { sourceRow: options.sourceRow ?? null, outcome: 'history_only' }
+    });
+    try {
+      const appended = await appendLedgerEntries(env, [entry]);
+      if (appended.duplicates > 0) return { success: true, outcome: 'duplicate', duplicate: true, ledgerEntry: entry, message: '重複記錄，已跳過（帳本已有此筆）' };
+      if (appended.inserted === 0) return { success: false, outcome: 'failed', code: 'ledger_unavailable', message: '訂閱歷史寫入失敗' };
+    } catch (error) {
+      return { success: false, outcome: 'failed', code: 'ledger_unavailable', message: '訂閱歷史寫入失敗：' + (error?.message || error) };
+    }
+    if (subscription.category) { try { await addCategory(env, ledgerText(subscription.category)); } catch {} }
+    await syncSubscriptionMenuOptions(env, subscription);
+    return { success: true, outcome: 'history_only', subscription: null, ledgerEntry: entry, message: '已寫入訂閱歷史（未建立訂閱記錄）' };
+  }
+
+  if (matches.length > 1) {
+    return {
+      success: false, outcome: 'conflict', code: 'multiple_matches',
+      matches: matches.map((item) => String(item.id)),
+      message: `找到 ${matches.length} 筆同名同帳號/序號的既有記錄，需人工處理，未更新任何記錄`
+    };
+  }
+
+  let result;
+  let outcome;
+  let payment = null;
+  if (matches.length === 1) {
+    const existing = matches[0];
+    const mergedInput = { ...existing };
+    const strip = new Set(['id','createdAt','paymentHistory','reminderRules','reminderRulesSummary','reminderUnit','reminderValue','reminderDays','reminderHours','password','passwordEncrypted']);
+    for (const [key, value] of Object.entries(subscription)) {
+      if (strip.has(key)) continue;
+      if (isNonEmptyValue(value)) mergedInput[key] = value;
+    }
+    mergedInput.customType = ledgerText(subscription.customType);
+    const amount = isNonEmptyValue(subscription.amount) ? subscription.amount : existing.amount;
+    const currency = isNonEmptyValue(subscription.currency) ? subscription.currency : (existing.currency || 'CNY');
+    const paymentDate = isNonEmptyValue(subscription.startDate) ? ledgerText(subscription.startDate) : new Date().toISOString();
+    if (amount !== null && amount !== undefined && amount !== '') {
+      payment = {
+        id: crypto.randomUUID(), date: paymentDate, amount, currency,
+        type: 'membership', note: source === 'excel_import' ? '匯入开会员' : '开会员',
+        periodStart: isNonEmptyValue(subscription.startDate) ? ledgerText(subscription.startDate) : paymentDate,
+        periodEnd: ledgerText(mergedInput.expiryDate)
+      };
+    }
+    result = await updateSubscription(existing.id, mergedInput, env, {
+      preserveEnteredDates: true,
+      ...(payment ? { appendPayment: payment } : {})
+    });
+    outcome = 'updated';
+    if (result.success && result.subscription && options.existingSubscriptions) {
+      const idx = existingList.findIndex((item) => String(item.id) === String(existing.id));
+      if (idx >= 0) existingList[idx] = result.subscription;
+    }
+  } else {
+    result = await createSubscription(subscription, env, {
+      historyAction: source === 'excel_import' ? 'import' : 'create',
+      historyMetadata: { source, sourceRow: options.sourceRow ?? null }
+    });
+    outcome = 'created';
+    if (result.success && result.subscription) {
+      payment = (result.subscription.paymentHistory || []).find((item) => item.type === 'initial') || null;
+      if (options.existingSubscriptions) existingList.push(result.subscription);
+    }
+  }
+  if (!result.success || !result.subscription) {
+    return { success: false, outcome: 'failed', message: result.message || '保存失敗' };
+  }
+
+  const entry = buildLedgerEntry({
+    record: result.subscription, input: subscription,
+    eventType: outcome === 'created' ? 'membership_create' : 'membership_update',
+    source, idempotencyKey,
+    occurredAt: payment?.date || ledgerText(subscription.startDate) || result.subscription.createdAt || new Date().toISOString(),
+    amount: isNonEmptyValue(subscription.amount) ? subscription.amount : result.subscription.amount,
+    currency: isNonEmptyValue(subscription.currency) ? subscription.currency : result.subscription.currency,
+    metadata: {
+      sourceRow: options.sourceRow ?? null, outcome,
+      paymentId: payment?.id ? String(payment.id) : null,
+      matchedSubscriptionId: outcome === 'updated' ? String(result.subscription.id) : null
+    }
+  });
+  let ledgerFailed = false;
+  try {
+    const appended = await appendLedgerEntries(env, [entry]);
+    if (appended.skipped) ledgerFailed = true;
+    else if (appended.duplicates > 0) {
+      return { success: true, outcome: 'duplicate', duplicate: true, subscription: result.subscription, ledgerEntry: entry, message: '重複記錄，已跳過（帳本已有此筆）' };
+    }
+  } catch (error) {
+    console.error('[ledger] 开会员入帳失敗（記錄已保存）:', error);
+    ledgerFailed = true;
+    await markLedgerBackfillDirty(env);
+  }
+  return {
+    success: true, outcome, subscription: result.subscription, ledgerEntry: entry,
+    ...(ledgerFailed ? { ledgerFailed: true } : {})
+  };
+}
+
+
 export {
   getAllSubscriptions,
   getSubscription,
@@ -937,5 +1251,8 @@ export {
   updatePaymentRecord,
   toggleSubscriptionStatus,
   patchSubscriptionFields,
-  syncLegacyReminderFields
+  syncLegacyReminderFields,
+  isMembershipType,
+  addSubscriptionRecord,
+  buildLedgerEntry
 };

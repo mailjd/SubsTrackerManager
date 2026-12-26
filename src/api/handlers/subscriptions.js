@@ -478,8 +478,21 @@ async function handleSubscriptions(request, env, path) {
 
     const allowedFields = new Set([
       'customType', 'category', 'memberLevel', 'users', 'points', 'amount', 'currency',
-      'subscriptionMode', 'isActive', 'autoRenew', 'notes'
+      'subscriptionMode', 'isActive', 'autoRenew', 'notes', 'periodValue', 'periodUnit'
     ]);
+    if (Object.prototype.hasOwnProperty.call(changes, 'periodUnit')
+      && !['single', 'day', 'month', 'year'].includes(changes.periodUnit)) {
+      return new Response(JSON.stringify({ success: false, message: '周期单位不合法' }), {
+        status: 400, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (Object.prototype.hasOwnProperty.call(changes, 'periodValue')
+      && changes.periodUnit !== 'single'
+      && (!Number.isInteger(Number(changes.periodValue)) || Number(changes.periodValue) < 1)) {
+      return new Response(JSON.stringify({ success: false, message: '周期数值必须为大于 0 的整数' }), {
+        status: 400, headers: { 'Content-Type': 'application/json' }
+      });
+    }
     const patch = {};
     for (const [key, value] of Object.entries(changes)) {
       if (allowedFields.has(key)) patch[key] = value;

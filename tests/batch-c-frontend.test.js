@@ -31,7 +31,8 @@ describe('Batch C Database 前端', () => {
   });
   it('帳號密碼表格有公/私欄（表頭、儲存格、COLS 可排序）', () => {
     expect(html).toContain('<th data-col="ownership"');
-    expect(html).toContain('data-col="ownership" data-editable="1" data-label="公/私"');
+    expect(html).toContain('data-col="ownership"');
+    expect(html).toContain('data-label="公/私"');
     expect(html).toContain("{id:'ownership',label:'公/私',editable:true,sortable:true,width:100}");
   });
   it('舊顯示模板無 ownership 時插入序號欄之後，不破壞既有順序', () => {

@@ -368,6 +368,7 @@ export async function handleImportBackup(request, env) {
           realName: String(rawAccount.realName || ''),
           accountType: String(rawAccount.accountType || ''),
           ...(rawAccount.ownership !== undefined ? { ownership: String(rawAccount.ownership || '') } : {}),
+          ...(rawAccount.status !== undefined ? { status: String(rawAccount.status || '') } : {}),
           credentialsEncrypted,
           legacyPasswordEncrypted,
           sourceSubscriptionId: String(rawAccount.sourceSubscriptionId || '')

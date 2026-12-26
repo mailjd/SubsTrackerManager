@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.0">
+  <meta name="substracker-build" content="3.6.6">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -187,7 +187,7 @@
     .custom-dropdown-list.show {
       display: block;
     }
-    #usersDropdown {
+    #usersDropdown, #bulkUsersDropdown {
       max-height: 320px;
     }
     .dropdown-item {
@@ -699,7 +699,7 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.0</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.6</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
@@ -826,6 +826,7 @@
             <input type="text" id="account" list="accountOptions" autocomplete="username" placeholder="邮箱 / 用户名 / 手机号"
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
             <datalist id="accountOptions"></datalist>
+            <p id="accountDbHint" class="hidden mt-1 text-xs"></p>
           </div>
 
           <div>
@@ -1097,8 +1098,8 @@
           <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="checkbox" id="syncAccountDatabaseOnCreate" class="mt-0.5 form-checkbox h-5 w-5 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500">
             <span>
-              <span class="block text-sm font-semibold text-indigo-900"><i class="fas fa-database mr-1"></i>同时导入账号信息到 Database · 账号数据库</span>
-              <span class="block text-xs text-indigo-700 mt-1">仅当账号 + 账号序号都已填写时生效。保存前会比对账号数据库；已存在的对应账号不会覆盖或更新，只新增不存在的账号映射。</span>
+              <span class="block text-sm font-semibold text-indigo-900"><i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）</span>
+              <span class="block text-xs text-indigo-700 mt-1">仅当账号 + 账号序号都已填写时生效。账号库不存在此账号时，勾选后保存订阅会把账号信息新增到账号库并排在最顶；已存在的对应账号不会覆盖或更新。</span>
             </span>
           </label>
         </div>
@@ -1184,17 +1185,18 @@
       </div>
       <div class="p-6 space-y-4">
         <div id="bulkUpdateFields" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="customType"><strong class="text-sm">订阅类型</strong></span><input id="bulkCustomType" type="text" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="留空可清除"></label>
-          <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="category"><strong class="text-sm">分类标签</strong></span><input id="bulkCategory" type="text" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="例如：已完成"></label>
-          <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="memberLevel"><strong class="text-sm">会员级别</strong></span><input id="bulkMemberLevel" type="text" class="w-full border rounded-md px-3 py-2 text-sm"></label>
-          <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="users"><strong class="text-sm">使用人</strong></span><input id="bulkUsers" type="text" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="多人用英文逗号分隔"></label>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="customType"><strong class="text-sm">订阅类型</strong></span><div class="custom-dropdown-wrapper"><input id="bulkCustomType" type="text" autocomplete="off" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="选择或输入自定义类型，留空可清除"><div id="bulkCustomTypeDropdown" class="custom-dropdown-list"></div></div></div>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="category"><strong class="text-sm">分类标签</strong></span><div class="custom-dropdown-wrapper"><input id="bulkCategory" type="text" autocomplete="off" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="选择或输入自定义标签"><div id="bulkCategoryDropdown" class="custom-dropdown-list"></div></div><span class="block mt-1 text-xs text-gray-500">可输入多个标签并使用“/”分隔；自定义内容保存后会自动加入菜单</span></div>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="memberLevel"><strong class="text-sm">会员级别</strong></span><div class="custom-dropdown-wrapper"><input id="bulkMemberLevel" type="text" autocomplete="off" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="选择或输入会员级别"><div id="bulkMemberLevelDropdown" class="custom-dropdown-list"></div></div></div>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="users"><strong class="text-sm">使用人</strong></span><div class="custom-dropdown-wrapper"><input id="bulkUsers" type="text" autocomplete="off" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="选择或输入使用人，多人用英文逗号分隔"><div id="bulkUsersDropdown" class="custom-dropdown-list"></div></div><span class="block mt-1 text-xs text-gray-500">支持多人；从菜单选择会追加到当前名单并自动去重</span></div>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="points"><strong class="text-sm">积分</strong></span><input id="bulkPoints" type="number" min="0" step="1" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="留空清除"></label>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="amount"><strong class="text-sm">费用</strong></span><input id="bulkAmount" type="number" min="0" step="0.01" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="留空清除"></label>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="currency"><strong class="text-sm">币种</strong></span><select id="bulkCurrency" class="w-full border rounded-md px-3 py-2 text-sm"><option>CNY</option><option>USD</option><option>HKD</option><option>TWD</option><option>JPY</option><option>EUR</option><option>GBP</option><option>KRW</option><option>TRY</option></select></label>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="subscriptionMode"><strong class="text-sm">订阅模式</strong></span><select id="bulkSubscriptionMode" class="w-full border rounded-md px-3 py-2 text-sm"><option value="cycle">循环订阅</option><option value="reset">到期重置</option></select></label>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="isActive"><strong class="text-sm">启用状态</strong></span><select id="bulkIsActive" class="w-full border rounded-md px-3 py-2 text-sm"><option value="true">启用</option><option value="false">停用</option></select></label>
           <label class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="autoRenew"><strong class="text-sm">自动续订</strong></span><select id="bulkAutoRenew" class="w-full border rounded-md px-3 py-2 text-sm"><option value="true">开启</option><option value="false">关闭</option></select></label>
-          <label class="border rounded-lg p-3 md:col-span-2"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="reminderRules"><strong class="text-sm">提醒规则</strong></span><input id="bulkReminderRules" type="text" class="w-full border rounded-md px-3 py-2 text-sm" value="提前1天 · 到期当天" placeholder="例如：提前1天 · 到期当天"><span class="block mt-1 text-xs text-gray-500">支持：提前1天、提前3/1天、12小时、到期当天、到期后每24小时</span></label>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="period"><strong class="text-sm">周期数值 / 周期单位</strong></span><div class="flex gap-2"><input id="bulkPeriodValue" type="number" min="1" value="1" class="w-full border rounded-md px-3 py-2 text-sm"><select id="bulkPeriodUnit" class="w-full border rounded-md px-3 py-2 text-sm bg-white"><option value="single">单次</option><option value="day">天</option><option value="month" selected>月</option><option value="year">年</option></select></div><div class="mt-1 flex flex-wrap gap-1"><button type="button" class="bulk-period-preset text-xs px-2 py-0.5 border border-gray-300 rounded hover:bg-indigo-50 text-gray-600" data-value="3" data-unit="month">季度</button><button type="button" class="bulk-period-preset text-xs px-2 py-0.5 border border-gray-300 rounded hover:bg-indigo-50 text-gray-600" data-value="6" data-unit="month">半年</button><button type="button" class="bulk-period-preset text-xs px-2 py-0.5 border border-gray-300 rounded hover:bg-indigo-50 text-gray-600" data-value="1" data-unit="year">一年</button></div><span class="block mt-1 text-xs text-gray-500">只改周期，不自动推算到期日期</span></div>
+          <div class="border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="reminderRules"><strong class="text-sm">提醒规则</strong></span><div class="custom-dropdown-wrapper"><input id="bulkReminderRules" type="text" readonly class="w-full border rounded-md px-3 py-2 text-sm bg-white cursor-pointer" value="提前1天 · 到期当天" placeholder="点击选择提醒规则（可多选）"><div id="bulkReminderRulesDropdown" class="custom-dropdown-list p-2"></div></div><span class="block mt-1 text-xs text-gray-500">与添加新订阅相同默认项：提前7/3天预建不勾选，提前1天 + 到期当天默认勾选，可多选</span></div>
         </div>
         <label id="bulkNotesArea" class="block border rounded-lg p-3"><span class="flex items-center gap-2 mb-2"><input type="checkbox" class="bulk-field-enable" data-field="notes"><strong class="text-sm">备注</strong></span><textarea id="bulkNotes" rows="3" class="w-full border rounded-md px-3 py-2 text-sm" placeholder="批量替换或追加备注"></textarea><span class="mt-2 inline-flex items-center text-xs text-gray-600"><input id="bulkAppendNotes" type="checkbox" class="mr-2">追加到原备注（不勾选则替换）</span></label>
         <div class="rounded-lg border border-red-200 bg-red-50 p-4">
@@ -3509,7 +3511,10 @@ const lunarBiz = {
       const syncDbWrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
       const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
       if (syncDbWrap) syncDbWrap.classList.remove('hidden');
-      if (syncDbCheckbox) syncDbCheckbox.checked = false;
+      if (syncDbCheckbox) { syncDbCheckbox.checked = false; syncDbCheckbox.disabled = false; }
+      disabledAccountWarnedKey = '';
+      const accountDbHint = document.getElementById('accountDbHint');
+      if (accountDbHint) accountDbHint.classList.add('hidden');
       clearFieldErrors();
 
       const today = getTodayDateStringInTimezone(globalTimezone);
@@ -3570,7 +3575,8 @@ const lunarBiz = {
         const syncDbWrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
         const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
         if (syncDbWrap) syncDbWrap.classList.remove('hidden');
-        if (syncDbCheckbox) syncDbCheckbox.checked = false;
+        if (syncDbCheckbox) { syncDbCheckbox.checked = false; syncDbCheckbox.disabled = false; }
+        disabledAccountWarnedKey = '';
         document.getElementById('name').value = (subscription.name || '') + ' (副本)';
         document.getElementById('subscriptionMode').value = subscription.subscriptionMode || 'cycle';
         document.getElementById('customType').value = subscription.customType || '';
@@ -4331,6 +4337,15 @@ const lunarBiz = {
         const list = document.getElementById(meta.listId);
         if (list && typeof list._renderMenuItems === 'function') list._renderMenuItems();
       });
+      // 批量修改彈窗三欄與添加新訂閱共用同一份基礎資料庫選單
+      [['bulkCustomType', 'bulkCustomTypeDropdown', 'subscriptionTypes'],
+       ['bulkCategory', 'bulkCategoryDropdown', 'categories'],
+       ['bulkMemberLevel', 'bulkMemberLevelDropdown', 'memberLevels'],
+       ['bulkUsers', 'bulkUsersDropdown', 'users']].forEach(([inputId, listId, group]) => {
+        initCustomDropdown(inputId, listId, group);
+        const list = document.getElementById(listId);
+        if (list && typeof list._renderMenuItems === 'function') list._renderMenuItems();
+      });
     }
 
     function renderMenuManager() {
@@ -4605,6 +4620,78 @@ const lunarBiz = {
       }
     }
 
+    // Batch I 需求 10：添加新訂閱填帳號時查帳號庫（accountsCache 含 status）。
+    // 停用 → 彈窗警告可確認繼續；不存在 → 提示勾選「同時新增到帳號庫」。
+    let disabledAccountWarnedKey = '';
+    function findAccountInDatabase(account) {
+      return (Array.isArray(accountsCache) ? accountsCache : [])
+        .find((item) => String(item.account || '').trim() === account) || null;
+    }
+    function checkAccountDatabaseStatus(isCommit) {
+      const hint = document.getElementById('accountDbHint');
+      const accountInput = document.getElementById('account');
+      const checkbox = document.getElementById('syncAccountDatabaseOnCreate');
+      const wrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
+      const isCreate = !document.getElementById('subscriptionId').value;
+      if (!hint || !accountInput) return true;
+      const account = accountInput.value.trim();
+      if (!isCreate || !account) {
+        hint.classList.add('hidden');
+        if (checkbox) checkbox.disabled = false;
+        if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
+        return true;
+      }
+      const found = findAccountInDatabase(account);
+      if (found && found.status === '停用') {
+        hint.textContent = '⚠ 該帳號在帳號庫已停用（序號 ' + (found.accountSerial || '—') + '），確認後仍可繼續添加。';
+        hint.className = 'mt-1 text-xs font-semibold text-red-600';
+        if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
+        if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
+        if (isCommit && disabledAccountWarnedKey !== account) {
+          if (!confirm('帳號「' + account + '」在帳號庫已停用。\n\n是否仍要使用此帳號添加新訂閱？')) {
+            accountInput.focus();
+            accountInput.select();
+            return false;
+          }
+          disabledAccountWarnedKey = account;
+        }
+        return true;
+      }
+      if (found) {
+        hint.textContent = '帳號庫已有此帳號（生效，序號 ' + (found.accountSerial || '—') + '），無需勾選新增。';
+        hint.className = 'mt-1 text-xs text-emerald-600';
+        if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
+        if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
+        return true;
+      }
+      hint.textContent = '帳號庫不存在此帳號。如需一併保存，請填寫帳號序號並勾選下方「同時新增到帳號庫」。';
+      hint.className = 'mt-1 text-xs font-semibold text-amber-600';
+      if (checkbox) checkbox.disabled = false;
+      if (wrap) wrap.classList.add('ring-2', 'ring-amber-400');
+      return true;
+    }
+    function confirmAccountDatabaseBeforeCreate() {
+      const account = document.getElementById('account').value.trim();
+      const serial = document.getElementById('accountSerial').value.trim();
+      const checkbox = document.getElementById('syncAccountDatabaseOnCreate');
+      if (!account) return true;
+      const found = findAccountInDatabase(account);
+      if (found && found.status === '停用' && disabledAccountWarnedKey !== account) {
+        if (!confirm('帳號「' + account + '」在帳號庫已停用。\n\n是否仍要使用此帳號添加新訂閱？')) return false;
+        disabledAccountWarnedKey = account;
+        return true;
+      }
+      if (!found && checkbox && checkbox.checked && !serial) {
+        alert('已勾選「同時新增到帳號庫」，但未填寫帳號序號。\n請填寫帳號序號，或取消勾選後再保存。');
+        document.getElementById('accountSerial').focus();
+        return false;
+      }
+      if (!found && checkbox && !checkbox.checked && serial) {
+        checkbox.checked = confirm('帳號庫不存在帳號「' + account + '」（序號 ' + serial + '）。\n\n確定 = 同時新增到帳號庫並保存訂閱\n取消 = 只保存訂閱，不新增帳號庫');
+      }
+      return true;
+    }
+
     function setupAccountSerialSync() {
       const accountInput = document.getElementById('account');
       const serialInput = document.getElementById('accountSerial');
@@ -4614,16 +4701,16 @@ const lunarBiz = {
 
       if (!accountInput.dataset.accountSerialSyncBound) {
         accountInput.dataset.accountSerialSyncBound = 'true';
-        accountInput.addEventListener('input', function () { syncAccountSerialPair('account', false); });
-        accountInput.addEventListener('change', function () { syncAccountSerialPair('account', true); });
-        accountInput.addEventListener('blur', function () { syncAccountSerialPair('account', true); });
+        accountInput.addEventListener('input', function () { syncAccountSerialPair('account', false); checkAccountDatabaseStatus(false); });
+        accountInput.addEventListener('change', function () { syncAccountSerialPair('account', true); checkAccountDatabaseStatus(true); });
+        accountInput.addEventListener('blur', function () { syncAccountSerialPair('account', true); checkAccountDatabaseStatus(true); });
       }
 
       if (!serialInput.dataset.accountSerialSyncBound) {
         serialInput.dataset.accountSerialSyncBound = 'true';
         serialInput.addEventListener('input', function () { syncAccountSerialPair('serial', false); });
-        serialInput.addEventListener('change', function () { syncAccountSerialPair('serial', true); });
-        serialInput.addEventListener('blur', function () { syncAccountSerialPair('serial', true); });
+        serialInput.addEventListener('change', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(true); });
+        serialInput.addEventListener('blur', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(true); });
       }
     }
 
@@ -4839,6 +4926,10 @@ const lunarBiz = {
       initCustomDropdown('category', 'categoryDropdown', 'categories');
       initCustomDropdown('memberLevel', 'memberLevelDropdown', 'memberLevels');
       initCustomDropdown('users', 'usersDropdown', 'users');
+      initCustomDropdown('bulkCustomType', 'bulkCustomTypeDropdown', 'subscriptionTypes');
+      initCustomDropdown('bulkCategory', 'bulkCategoryDropdown', 'categories');
+      initCustomDropdown('bulkMemberLevel', 'bulkMemberLevelDropdown', 'memberLevels');
+      initCustomDropdown('bulkUsers', 'bulkUsersDropdown', 'users');
       setupMenuManager();
       if (!setupModalEventListeners._menuLoaded) {
         setupModalEventListeners._menuLoaded = true;
@@ -5055,6 +5146,11 @@ const lunarBiz = {
       }
 
       if (!validateForm()) {
+        return;
+      }
+
+      // Batch I：停用帳號警告確認 / 不存在帳號勾選新增（僅新增/克隆）。
+      if (!id && !confirmAccountDatabaseBeforeCreate()) {
         return;
       }
 
@@ -6518,6 +6614,8 @@ const lunarBiz = {
         if (hint) hint.textContent = `已选择 ${selectedSubscriptionIds.size} 条。可批量修改指定字段，或启用危险的批量删除模式。`;
         const result = document.getElementById('bulkUpdateResult');
         if (result) { result.classList.add('hidden'); result.innerHTML = ''; }
+        initBulkReminderDropdown();
+        refreshMenuDropdowns();
         modalOpen('bulkUpdateModal');
       }
 
@@ -6555,17 +6653,83 @@ const lunarBiz = {
         return rules;
       }
 
+      // 與添加新訂閱 defaultPresets 相同：7/3 天預建不勾選，1 天 + 到期當天預設勾選
+      const BULK_REMINDER_OPTIONS = [
+        { key:'before7d', label:'提前7天', rule:{ type:'before_expiry', value:7, unit:'days' }, defaultChecked:false },
+        { key:'before3d', label:'提前3天', rule:{ type:'before_expiry', value:3, unit:'days' }, defaultChecked:false },
+        { key:'before1d', label:'提前1天', rule:{ type:'before_expiry', value:1, unit:'days' }, defaultChecked:true },
+        { key:'onExpiry', label:'到期当天', rule:{ type:'on_expiry', value:0, unit:'days' }, defaultChecked:true }
+      ];
+      function renderBulkReminderOptions() {
+        const list = document.getElementById('bulkReminderRulesDropdown');
+        if (!list) return;
+        list.innerHTML = BULK_REMINDER_OPTIONS.map((opt) =>
+          `<label class="flex items-center gap-2 px-2 py-2 text-sm text-gray-700 rounded hover:bg-gray-50 cursor-pointer"><input type="checkbox" class="bulk-reminder-option" data-key="${opt.key}" ${opt.defaultChecked ? 'checked' : ''}>${opt.label}</label>`
+        ).join('');
+        list.querySelectorAll('.bulk-reminder-option').forEach((box) => {
+          box.addEventListener('change', updateBulkReminderSummary);
+          box.addEventListener('click', (e) => e.stopPropagation());
+        });
+        updateBulkReminderSummary();
+      }
+      function updateBulkReminderSummary() {
+        const input = document.getElementById('bulkReminderRules');
+        if (!input) return;
+        const labels = BULK_REMINDER_OPTIONS
+          .filter((opt) => document.querySelector(`.bulk-reminder-option[data-key="${opt.key}"]`)?.checked)
+          .map((opt) => opt.label);
+        input.value = labels.join(' · ');
+      }
+      function getBulkReminderRules() {
+        const now = new Date().toISOString();
+        return BULK_REMINDER_OPTIONS.map((opt) => ({
+          ...opt.rule,
+          repeatInterval: null, repeatUntil: 'renewed',
+          isEnabled: !!document.querySelector(`.bulk-reminder-option[data-key="${opt.key}"]`)?.checked,
+          createdAt: now
+        }));
+      }
+      function initBulkReminderDropdown() {
+        const input = document.getElementById('bulkReminderRules');
+        const list = document.getElementById('bulkReminderRulesDropdown');
+        if (!input || !list || input.dataset.bound) return;
+        input.dataset.bound = 'true';
+        renderBulkReminderOptions();
+        input.addEventListener('click', (event) => {
+          event.stopPropagation();
+          document.querySelectorAll('.custom-dropdown-list').forEach((el) => { if (el !== list) el.classList.remove('show'); });
+          list.classList.toggle('show');
+        });
+        list.addEventListener('click', (event) => event.stopPropagation());
+        document.querySelectorAll('.bulk-period-preset').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const v = document.getElementById('bulkPeriodValue');
+            const u = document.getElementById('bulkPeriodUnit');
+            if (v) v.value = btn.dataset.value;
+            if (u) u.value = btn.dataset.unit;
+            const box = document.querySelector('.bulk-field-enable[data-field="period"]');
+            if (box) box.checked = true;
+          });
+        });
+      }
+
       function getBulkFieldValue(field) {
         const ids = {
           customType:'bulkCustomType', category:'bulkCategory', memberLevel:'bulkMemberLevel', users:'bulkUsers',
           points:'bulkPoints', amount:'bulkAmount', currency:'bulkCurrency', subscriptionMode:'bulkSubscriptionMode',
           isActive:'bulkIsActive', autoRenew:'bulkAutoRenew', reminderRules:'bulkReminderRules', notes:'bulkNotes'
         };
+        if (field === 'period') {
+          const unit = document.getElementById('bulkPeriodUnit')?.value || 'month';
+          const value = Number(document.getElementById('bulkPeriodValue')?.value);
+          if (unit !== 'single' && (!Number.isInteger(value) || value < 1)) throw new Error('周期数值必须为大于 0 的整数');
+          return { periodValue: unit === 'single' ? 1 : value, periodUnit: unit };
+        }
         const el = document.getElementById(ids[field]);
         if (!el) return '';
         if (field === 'points' || field === 'amount') return el.value === '' ? null : Number(el.value);
         if (field === 'isActive' || field === 'autoRenew') return el.value === 'true';
-        if (field === 'reminderRules') return parseBulkReminderRules(el.value);
+        if (field === 'reminderRules') return getBulkReminderRules();
         return el.value;
       }
 
@@ -6630,7 +6794,8 @@ const lunarBiz = {
         const changes = {};
         try {
           document.querySelectorAll('.bulk-field-enable:checked').forEach((box) => {
-            changes[box.dataset.field] = getBulkFieldValue(box.dataset.field);
+            if (box.dataset.field === 'period') Object.assign(changes, getBulkFieldValue('period'));
+            else changes[box.dataset.field] = getBulkFieldValue(box.dataset.field);
           });
         } catch (error) {
           showToast('批量修改内容格式错误：' + (error?.message || '请检查输入内容'), 'warning');

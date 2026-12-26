@@ -79,9 +79,9 @@ function createFakeD1() {
     function compilePart(part) {
       let m;
       if (part.startsWith('(a.account_serial LIKE ?')) {
-        const [pattern] = take(5);
+        const [pattern] = take(6);
         const q = String(pattern).replace(/^%|%$/g, '').toLowerCase();
-        return (row) => [row.account_serial, row.account, row.real_name, row.account_type, row.ownership]
+        return (row) => [row.account_serial, row.account, row.real_name, row.account_type, row.ownership, row.status]
           .some((v) => String(v || '').toLowerCase().includes(q));
       }
       if ((m = part.match(/^(NOT )?EXISTS \(SELECT 1 FROM account_credentials c WHERE c\.account = a\.account AND c\.credential_type = \? AND c\.password_encrypted <> ''\)$/))) {
@@ -129,7 +129,7 @@ function createFakeD1() {
     if (s.startsWith("UPDATE accounts SET ownership = '")) {
       const ownership = s.includes("'公司'") ? '公司' : '个人';
       for (const row of tables.accounts) {
-        if (!row.ownership && parseNum(ownership, row.account_serial) !== null) row.ownership = ownership;
+        if (!row.ownership && String(row.account_serial || '').includes(ownership)) row.ownership = ownership;
       }
       return [];
     }
@@ -229,7 +229,7 @@ function seed() {
   const add = (row, credentials = {}) => {
     fakeDb.tables.accounts.push({
       password_encrypted: '', source_subscription_id: null,
-      created_at: '2026-11-01T00:00:00.000Z', real_name: '', account_type: '', ownership: '',
+      created_at: '2026-11-01T00:00:00.000Z', real_name: '', account_type: '', ownership: '', status: '生效',
       ...row
     });
     for (const [type, cipher] of Object.entries(credentials)) {

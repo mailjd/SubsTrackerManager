@@ -21,7 +21,7 @@ import * as remindersRepo from '../../data/reminders.repo.js';
 import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
-import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup } from '../../data/menu-options.js';
+import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions } from '../../data/menu-options.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
 
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../../version.js';
@@ -235,6 +235,34 @@ export async function handleExtraRoutes(request, env, path) {
       return json({ success: true, menus, items: await getMenuOptionItems(env) });
     } catch (error) {
       return json({ success: false, message: error && error.message ? error.message : '菜单排序失败' }, (error && error.status) || 400);
+    }
+  }
+
+  // Batch J 需求 5：基礎資料庫導入——先對比預覽（不寫入），套用時後端重新對比。
+  // 權限與基礎資料庫既有寫操作一致（登入 Admin 可，router 統一驗證）。
+  if (path === '/menu-options/import-preview' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    try {
+      const diff = await previewMenuImport(env, body && body.menus, body?.overwrite === true);
+      return json({ success: true, diff });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '导入对比失败' }, (error && error.status) || 400);
+    }
+  }
+
+  if (path === '/menu-options/import' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const overwrite = body?.overwrite === true;
+    if (overwrite && body?.confirmOverwrite !== true) {
+      return json({ success: false, message: '覆盖导入需要再次确认：导入文件包含的组别将整组取代，未包含的既有选项会被删除' }, 400);
+    }
+    try {
+      const { diff, menus } = await importMenuOptions(env, body && body.menus, { overwrite });
+      return json({ success: true, diff, menus, items: await getMenuOptionItems(env) });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '导入失败' }, (error && error.status) || 400);
     }
   }
 

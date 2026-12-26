@@ -184,6 +184,15 @@
             </select>
             <p class="mt-1 text-sm text-gray-500">选择系统的外观风格</p>
           </div>
+
+          <div class="mb-6" data-no-i18n>
+            <label for="languageSelect" class="block text-sm font-medium text-gray-700 mb-1">界面语言 / 介面語言</label>
+            <select id="languageSelect" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
+              <option value="zh-CN">简体中文（默认）</option>
+              <option value="zh-Hant">繁體中文</option>
+            </select>
+            <p class="mt-1 text-sm text-gray-500">选择后立即生效，自动保存到本机浏览器，每台电脑独立，互不影响（不保存到服务器）/ 選擇後即時生效，自動保存到本機瀏覽器，每台電腦獨立，互不影響（不保存到伺服器）</p>
+          </div>
           
           <div class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -295,6 +304,10 @@
               <label class="inline-flex items-center">
                 <input type="checkbox" name="enabledNotifiers" value="wechatbot" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
                 <span class="ml-2 text-sm text-gray-700">企业微信机器人</span>
+              </label>
+              <label class="inline-flex items-center">
+                <input type="checkbox" name="enabledNotifiers" value="dingtalk" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+                <span class="ml-2 text-sm text-gray-700">钉钉机器人</span>
               </label>
               <label class="inline-flex items-center">
                 <input type="checkbox" name="enabledNotifiers" value="email" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
@@ -512,6 +525,59 @@
             <div class="flex justify-end">
               <button type="button" id="testWechatBotBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
                 <i class="fas fa-paper-plane mr-2"></i>测试 企业微信机器人
+              </button>
+            </div>
+          </div>
+
+          <div id="dingtalkConfig" class="config-section">
+            <h4 class="text-md font-medium text-gray-900 mb-3">钉钉机器人 配置</h4>
+            <div class="grid grid-cols-1 gap-4 mb-4">
+              <div>
+                <label for="dingtalkWebhook" class="block text-sm font-medium text-gray-700">机器人 Webhook URL</label>
+                <div class="mt-1 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <input type="url" id="dingtalkWebhook" placeholder="留空表示不修改；输入新值将更新" class="flex-1 border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                  <button type="button" id="clearDingtalkWebhook" class="btn-warning text-white px-4 py-2 rounded-md text-sm font-medium whitespace-nowrap">
+                    <i class="fas fa-eraser mr-2"></i>清空
+                  </button>
+                </div>
+                <p id="DINGTALK_WEBHOOKStatus" class="mt-1 text-xs text-gray-500">加载中...</p>
+                <p class="mt-1 text-sm text-gray-500">从钉钉群聊中添加「自定义机器人」获取的 Webhook URL（oapi.dingtalk.com/robot/send?access_token=...）</p>
+              </div>
+              <div>
+                <label for="dingtalkSecret" class="block text-sm font-medium text-gray-700">加签密钥（可选，SEC 开头）</label>
+                <div class="mt-1 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <input type="text" id="dingtalkSecret" placeholder="留空表示不修改；机器人安全设置为「加签」时填写" class="flex-1 border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                  <button type="button" id="clearDingtalkSecret" class="btn-warning text-white px-4 py-2 rounded-md text-sm font-medium whitespace-nowrap">
+                    <i class="fas fa-eraser mr-2"></i>清空
+                  </button>
+                </div>
+                <p id="DINGTALK_SECRETStatus" class="mt-1 text-xs text-gray-500">加载中...</p>
+                <p class="mt-1 text-sm text-gray-500">机器人安全设置选择「加签」时必填；选择「自定义关键词/IP 地址」时留空，并在消息中包含关键词。</p>
+              </div>
+              <div>
+                <label for="dingtalkMsgType" class="block text-sm font-medium text-gray-700">消息类型</label>
+                <select id="dingtalkMsgType" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                  <option value="markdown">Markdown消息</option>
+                  <option value="text">文本消息</option>
+                </select>
+                <p class="mt-1 text-sm text-gray-500">选择发送的消息格式类型</p>
+              </div>
+              <div>
+                <label for="dingtalkAtMobiles" class="block text-sm font-medium text-gray-700">@手机号 (可选)</label>
+                <input type="text" id="dingtalkAtMobiles" placeholder="13800138000,13900139000" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                <p class="mt-1 text-sm text-gray-500">需要@的手机号，多个用逗号分隔，留空则不@任何人</p>
+              </div>
+              <div>
+                <label for="dingtalkAtAll" class="block text-sm font-medium text-gray-700 mb-2">@所有人</label>
+                <label class="inline-flex items-center">
+                  <input type="checkbox" id="dingtalkAtAll" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+                  <span class="ml-2 text-sm text-gray-700">发送消息时@所有人</span>
+                </label>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button type="button" id="testDingtalkBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
+                <i class="fas fa-paper-plane mr-2"></i>测试 钉钉机器人
               </button>
             </div>
           </div>
@@ -818,6 +884,8 @@
       setSecretStatus('WEBHOOK_URL', cfg.WEBHOOK_URL ? '已配置（已隐藏）' : '未配置');
       setSecretStatus('WEBHOOK_HEADERS', cfg.WEBHOOK_HEADERS ? '已配置（已隐藏）' : '未配置');
       setSecretStatus('WECHATBOT_WEBHOOK', cfg.WECHATBOT_WEBHOOK ? '已配置（已隐藏）' : '未配置');
+      setSecretStatus('DINGTALK_WEBHOOK', cfg.DINGTALK_WEBHOOK ? '已配置（已隐藏）' : '未配置');
+      setSecretStatus('DINGTALK_SECRET', cfg.DINGTALK_SECRET ? '已配置（已隐藏）' : '未配置');
       setSecretStatus('RESEND_API_KEY', cfg.RESEND_API_KEY ? '已配置（已隐藏）' : '未配置');
       setSecretStatus('BARK_DEVICE_KEY', cfg.BARK_DEVICE_KEY ? '已配置（已隐藏）' : '未配置');
       setSecretStatus('THIRD_PARTY_API_TOKEN', cfg.THIRD_PARTY_API_TOKEN ? '已配置（已隐藏）' : '未配置');
@@ -884,6 +952,9 @@
         document.getElementById('wechatbotMsgType').value = config.WECHATBOT_MSG_TYPE || 'text';
         document.getElementById('wechatbotAtMobiles').value = config.WECHATBOT_AT_MOBILES || '';
         document.getElementById('wechatbotAtAll').checked = config.WECHATBOT_AT_ALL === 'true';
+        document.getElementById('dingtalkMsgType').value = config.DINGTALK_MSG_TYPE || 'markdown';
+        document.getElementById('dingtalkAtMobiles').value = config.DINGTALK_AT_MOBILES || '';
+        document.getElementById('dingtalkAtAll').checked = config.DINGTALK_AT_ALL === 'true';
         document.getElementById('emailFrom').value = config.EMAIL_FROM || '';
         document.getElementById('emailFromName').value = config.EMAIL_FROM_NAME || '订阅提醒系统';
         document.getElementById('emailTo').value = config.EMAIL_TO || '';
@@ -901,6 +972,8 @@
         document.getElementById('webhookUrl').value = '';
         document.getElementById('webhookHeaders').value = '';
         document.getElementById('wechatbotWebhook').value = '';
+        document.getElementById('dingtalkWebhook').value = '';
+        document.getElementById('dingtalkSecret').value = '';
         document.getElementById('resendApiKey').value = '';
         document.getElementById('barkDeviceKey').value = '';
         document.getElementById('thirdPartyToken').value = '';
@@ -914,6 +987,8 @@
           WEBHOOK_URL: config.WEBHOOK_URL_CONFIGURED === true,
           WEBHOOK_HEADERS: config.WEBHOOK_HEADERS_CONFIGURED === true,
           WECHATBOT_WEBHOOK: config.WECHATBOT_WEBHOOK_CONFIGURED === true,
+          DINGTALK_WEBHOOK: config.DINGTALK_WEBHOOK_CONFIGURED === true,
+          DINGTALK_SECRET: config.DINGTALK_SECRET_CONFIGURED === true,
           RESEND_API_KEY: config.RESEND_API_KEY_CONFIGURED === true,
           BARK_DEVICE_KEY: config.BARK_DEVICE_KEY_CONFIGURED === true,
           THIRD_PARTY_API_TOKEN: config.THIRD_PARTY_API_TOKEN_CONFIGURED === true,
@@ -1028,6 +1103,7 @@
       const notifyxConfig = document.getElementById('notifyxConfig');
       const webhookConfig = document.getElementById('webhookConfig');
       const wechatbotConfig = document.getElementById('wechatbotConfig');
+      const dingtalkConfig = document.getElementById('dingtalkConfig');
       const emailConfig = document.getElementById('emailConfig');
       const barkConfig = document.getElementById('barkConfig');
       const gotifyConfig = document.getElementById('gotifyConfig');
@@ -1035,7 +1111,7 @@
       const pushplusConfig = document.getElementById('pushplusConfig');
 
       // 重置所有配置区域
-      [telegramConfig, notifyxConfig, webhookConfig, wechatbotConfig, emailConfig, barkConfig, gotifyConfig, serverchanConfig, pushplusConfig, ntfyConfig].forEach(config => {
+      [telegramConfig, notifyxConfig, webhookConfig, wechatbotConfig, dingtalkConfig, emailConfig, barkConfig, gotifyConfig, serverchanConfig, pushplusConfig, ntfyConfig].forEach(config => {
         config.classList.remove('active', 'inactive');
         config.classList.add('inactive');
       });
@@ -1054,6 +1130,9 @@
         } else if (type === 'wechatbot') {
           wechatbotConfig.classList.remove('inactive');
           wechatbotConfig.classList.add('active');
+        } else if (type === 'dingtalk') {
+          dingtalkConfig.classList.remove('inactive');
+          dingtalkConfig.classList.add('active');
         } else if (type === 'email') {
           emailConfig.classList.remove('inactive');
           emailConfig.classList.add('active');
@@ -1107,6 +1186,8 @@
         WEBHOOK_URL: document.getElementById('webhookUrl').value.trim(),
         WEBHOOK_HEADERS: document.getElementById('webhookHeaders').value.trim(),
         WECHATBOT_WEBHOOK: document.getElementById('wechatbotWebhook').value.trim(),
+        DINGTALK_WEBHOOK: document.getElementById('dingtalkWebhook').value.trim(),
+        DINGTALK_SECRET: document.getElementById('dingtalkSecret').value.trim(),
         RESEND_API_KEY: document.getElementById('resendApiKey').value.trim(),
         BARK_DEVICE_KEY: document.getElementById('barkDeviceKey').value.trim(),
         THIRD_PARTY_API_TOKEN: document.getElementById('thirdPartyToken').value.trim(),
@@ -1123,6 +1204,9 @@
         WECHATBOT_MSG_TYPE: document.getElementById('wechatbotMsgType').value,
         WECHATBOT_AT_MOBILES: document.getElementById('wechatbotAtMobiles').value.trim(),
         WECHATBOT_AT_ALL: document.getElementById('wechatbotAtAll').checked.toString(),
+        DINGTALK_MSG_TYPE: document.getElementById('dingtalkMsgType').value,
+        DINGTALK_AT_MOBILES: document.getElementById('dingtalkAtMobiles').value.trim(),
+        DINGTALK_AT_ALL: document.getElementById('dingtalkAtAll').checked.toString(),
         EMAIL_FROM: document.getElementById('emailFrom').value.trim(),
         EMAIL_FROM_NAME: document.getElementById('emailFromName').value.trim(),
         EMAIL_TO: document.getElementById('emailTo').value.trim(),
@@ -1215,6 +1299,7 @@
       const buttonId = type === 'telegram' ? 'testTelegramBtn' :
                       type === 'notifyx' ? 'testNotifyXBtn' :
                       type === 'wechatbot' ? 'testWechatBotBtn' :
+                      type === 'dingtalk' ? 'testDingtalkBtn' :
                       type === 'email' ? 'testEmailBtn' :
                       type === 'bark' ? 'testBarkBtn' :
                       type === 'gotify' ? 'testGotifyBtn' :
@@ -1230,6 +1315,7 @@
       const serviceName = type === 'telegram' ? 'Telegram' :
                           type === 'notifyx' ? 'NotifyX' :
                           type === 'wechatbot' ? '企业微信机器人' :
+                          type === 'dingtalk' ? '钉钉机器人' :
                           type === 'email' ? '邮件通知' :
                           type === 'bark' ? 'Bark' :
                           type === 'gotify' ? 'Gotify' :
@@ -1264,6 +1350,14 @@
         config.WECHATBOT_AT_ALL = document.getElementById('wechatbotAtAll').checked.toString();
         const url = document.getElementById('wechatbotWebhook').value.trim();
         if (url) config.WECHATBOT_WEBHOOK = url;
+      } else if (type === 'dingtalk') {
+        config.DINGTALK_MSG_TYPE = document.getElementById('dingtalkMsgType').value;
+        config.DINGTALK_AT_MOBILES = document.getElementById('dingtalkAtMobiles').value.trim();
+        config.DINGTALK_AT_ALL = document.getElementById('dingtalkAtAll').checked.toString();
+        const url = document.getElementById('dingtalkWebhook').value.trim();
+        if (url) config.DINGTALK_WEBHOOK = url;
+        const secret = document.getElementById('dingtalkSecret').value.trim();
+        if (secret) config.DINGTALK_SECRET = secret;
       } else if (type === 'email') {
         const key = document.getElementById('resendApiKey').value.trim();
         if (key) config.RESEND_API_KEY = key;
@@ -1341,6 +1435,10 @@
       testNotification('wechatbot');
     });
 
+    document.getElementById('testDingtalkBtn').addEventListener('click', () => {
+      testNotification('dingtalk');
+    });
+
     document.getElementById('testEmailBtn').addEventListener('click', () => {
       testNotification('email');
     });
@@ -1392,6 +1490,8 @@
       wireSecretInput('webhookUrl', 'WEBHOOK_URL');
       wireSecretInput('webhookHeaders', 'WEBHOOK_HEADERS');
       wireSecretInput('wechatbotWebhook', 'WECHATBOT_WEBHOOK');
+      wireSecretInput('dingtalkWebhook', 'DINGTALK_WEBHOOK');
+      wireSecretInput('dingtalkSecret', 'DINGTALK_SECRET');
       wireSecretInput('resendApiKey', 'RESEND_API_KEY');
       wireSecretInput('barkDeviceKey', 'BARK_DEVICE_KEY');
       wireSecretInput('thirdPartyToken', 'THIRD_PARTY_API_TOKEN');
@@ -1405,6 +1505,8 @@
       wireClearSecretButton('clearWebhookUrl', 'webhookUrl', 'WEBHOOK_URL');
       wireClearSecretButton('clearWebhookHeaders', 'webhookHeaders', 'WEBHOOK_HEADERS');
       wireClearSecretButton('clearWechatbotWebhook', 'wechatbotWebhook', 'WECHATBOT_WEBHOOK');
+      wireClearSecretButton('clearDingtalkWebhook', 'dingtalkWebhook', 'DINGTALK_WEBHOOK');
+      wireClearSecretButton('clearDingtalkSecret', 'dingtalkSecret', 'DINGTALK_SECRET');
       wireClearSecretButton('clearResendApiKey', 'resendApiKey', 'RESEND_API_KEY');
       wireClearSecretButton('clearBarkDeviceKey', 'barkDeviceKey', 'BARK_DEVICE_KEY');
       wireClearSecretButton('clearThirdPartyToken', 'thirdPartyToken', 'THIRD_PARTY_API_TOKEN');
@@ -1420,14 +1522,16 @@
       const form = document.getElementById('configForm');
       const floatingBar = document.getElementById('floatingSaveBar');
 
-      form.addEventListener('input', () => {
+      form.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'languageSelect') return;
         if (!configDirty) {
           configDirty = true;
           floatingBar.style.display = '';
           requestAnimationFrame(() => floatingBar.style.transform = 'translateY(0)');
         }
       });
-      form.addEventListener('change', () => {
+      form.addEventListener('change', (e) => {
+        if (e.target && e.target.id === 'languageSelect') return;
         if (!configDirty) {
           configDirty = true;
           floatingBar.style.display = '';

@@ -85,7 +85,7 @@ describe('Batch D 帳號密碼表頭篩選', () => {
     expect(html).toContain("api('/api/accounts?' + params.toString())");
     const logic = loadAccountFilterLogic(fakeStorage());
     expect(logic.ACCOUNT_FILTER_FIELDS).toEqual([
-      'accountSerial', 'ownership', 'account', 'realName', 'accountType',
+      'accountSerial', 'ownership', 'status', 'account', 'realName', 'accountType',
       'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt',
     ]);
     expect(logic.ACCOUNT_FILTER_FIELDS).not.toContain('select');
@@ -136,7 +136,7 @@ describe('Batch D 雙 Tab 版面狀態分離', () => {
   it('基礎表獨立 key，與帳號 key 互不干擾', () => {
     const basic = loadBasicStateLogic(fakeStorage());
     const account = loadAccountFilterLogic(fakeStorage());
-    expect(basic.BASIC_TABLE_STATE_KEY).toBe('databaseBasicTableStateV1');
+    expect(basic.BASIC_TABLE_STATE_KEY).toBe('databaseBasicTableStateV2');
     expect(basic.BASIC_TABLE_STATE_KEY).not.toBe(account.ACCOUNT_FILTER_KEY);
     expect(basic.BASIC_TABLE_STATE_KEY).not.toBe('databaseTableLayoutV1');
     expect(basic.BASIC_TABLE_STATE_KEY).not.toBe('databaseTableTemplatesV1');
@@ -145,24 +145,24 @@ describe('Batch D 雙 Tab 版面狀態分離', () => {
 
   it('基礎表 state 正規化：操作欄固定最後、非法欄/篩選被丟棄、欄寬夾限', () => {
     const { normalizeBasicTableState, defaultBasicTableState } = loadBasicStateLogic(fakeStorage());
-    expect(defaultBasicTableState().order).toEqual(['group', 'value', 'sortOrder', 'updatedAt', 'actions']);
+    expect(defaultBasicTableState().order).toEqual(['users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
     const normalized = normalizeBasicTableState({
-      order: ['actions', 'value', 'group', 'bogus', 'value'],
-      widths: { value: 9999, group: 10 },
-      sort: { column: 'value', direction: 'desc' },
-      filters: { group: ['訂閱名稱'], actions: ['x'], bogus: ['y'] },
+      order: ['actions', 'subscriptionNames', 'users', 'bogus', 'subscriptionNames'],
+      widths: { subscriptionNames: 9999, users: 10 },
+      sort: { column: 'subscriptionNames', direction: 'desc' },
+      filters: { users: ['阿華'], actions: ['x'], bogus: ['y'] },
     });
-    expect(normalized.order).toEqual(['value', 'group', 'sortOrder', 'updatedAt', 'actions']);
+    expect(normalized.order).toEqual(['subscriptionNames', 'users', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
     expect(normalized.order[normalized.order.length - 1]).toBe('actions');
-    expect(normalized.widths.value).toBe(700);
-    expect(normalized.widths.group).toBe(70);
-    expect(normalized.sort).toEqual({ column: 'value', direction: 'desc' });
-    expect(normalized.filters).toEqual({ group: ['訂閱名稱'] });
+    expect(normalized.widths.subscriptionNames).toBe(700);
+    expect(normalized.widths.users).toBe(70);
+    expect(normalized.sort).toEqual({ column: 'subscriptionNames', direction: 'desc' });
+    expect(normalized.filters).toEqual({ users: ['阿華'] });
     expect(normalizeBasicTableState(null).sort).toEqual({ column: null, direction: 'none' });
   });
 
   it('基礎表有欄拖拽、雙擊排序、表頭下拉篩選（前端 facets）、欄寬調整', () => {
-    for (const col of ['group', 'value', 'sortOrder', 'updatedAt', 'actions']) {
+    for (const col of ['users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']) {
       expect(html).toContain(`data-basic-col="${col}"`);
     }
     expect(html).toContain("document.addEventListener('dragstart'");

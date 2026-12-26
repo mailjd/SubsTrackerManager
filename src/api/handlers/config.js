@@ -8,6 +8,8 @@ const SECRET_FIELDS = [
   'WEBHOOK_URL',
   'WEBHOOK_HEADERS',
   'WECHATBOT_WEBHOOK',
+  'DINGTALK_WEBHOOK',
+  'DINGTALK_SECRET',
   'RESEND_API_KEY',
   'BARK_DEVICE_KEY',
   'THIRD_PARTY_API_TOKEN',
@@ -108,6 +110,12 @@ async function handleUpdateConfig(request, env) {
       WECHATBOT_MSG_TYPE: newConfig.WECHATBOT_MSG_TYPE || 'text',
       WECHATBOT_AT_MOBILES: newConfig.WECHATBOT_AT_MOBILES || '',
       WECHATBOT_AT_ALL: newConfig.WECHATBOT_AT_ALL || 'false',
+
+      DINGTALK_WEBHOOK: mergeSecretField(config, newConfig, 'DINGTALK_WEBHOOK', clearSecretFields),
+      DINGTALK_SECRET: mergeSecretField(config, newConfig, 'DINGTALK_SECRET', clearSecretFields),
+      DINGTALK_MSG_TYPE: newConfig.DINGTALK_MSG_TYPE === 'text' ? 'text' : 'markdown',
+      DINGTALK_AT_MOBILES: newConfig.DINGTALK_AT_MOBILES || '',
+      DINGTALK_AT_ALL: newConfig.DINGTALK_AT_ALL || 'false',
 
       RESEND_API_KEY: mergeSecretField(config, newConfig, 'RESEND_API_KEY', clearSecretFields),
       EMAIL_FROM: newConfig.EMAIL_FROM || '',

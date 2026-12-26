@@ -24,9 +24,12 @@ import {
   deleteAccount,
   bulkDeleteAccounts,
   ACCOUNT_OWNERSHIPS,
+  ACCOUNT_STATUSES,
   normalizeOwnership,
+  normalizeAccountStatus,
   previewNextSerial,
-  allocateNextSerial
+  allocateNextSerial,
+  listAllRaw
 } from '../../data/accounts.repo.js';
 import {
   createAccountDatabaseBackup,
@@ -184,6 +187,16 @@ export async function handleAccounts(request, env, path) {
     });
   }
 
+  // Batch I 需求 9：帳號庫只允許 SuperAdmin 編輯修改，Admin 只讀。
+  // 除解鎖/鎖定外所有非 GET 帳號 API（新增/更新/刪除/導入/批量刪除/快照恢復）一律 403。
+  // 基礎資料庫走 menu-options handler，不受此限；訂閱表單勾選新增帳號走訂閱 handler，是唯一例外。
+  if (method !== 'GET') {
+    const config = await getConfig(env);
+    if (!(await isSuperAdminUnlocked(request, config))) {
+      return json({ success: false, message: '账号库只允许 SuperAdmin 编辑修改，Admin 为只读模式，请先进入 SuperAdmin mode' }, 403);
+    }
+  }
+
   if (path === '/accounts/import-template' && method === 'GET') {
     const bytes = base64ToBytes(ACCOUNT_IMPORT_TEMPLATE_BASE64);
     const encodedFilename = encodeURIComponent(ACCOUNT_IMPORT_TEMPLATE_FILENAME);
@@ -262,6 +275,7 @@ export async function handleAccounts(request, env, path) {
         const realName = String(raw.realName || '').trim();
         const accountType = String(raw.accountType || '').trim();
         const ownership = normalizeOwnership(raw.ownership, accountSerial);
+        const accountStatus = normalizeAccountStatus(raw.status);
         if (!accountSerial || !account) {
           errors.push({ row: sourceRow, success: false, accountSerial, account, message: '账号序号和账号不能为空' });
           continue;
@@ -292,7 +306,7 @@ export async function handleAccounts(request, env, path) {
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
           : undefined;
-        prepared.push({ sourceRow, accountSerial, account, realName, accountType, ownership, credentialsEncrypted, legacyPasswordEncrypted });
+        prepared.push({ sourceRow, accountSerial, account, realName, accountType, ownership, status: accountStatus, credentialsEncrypted, legacyPasswordEncrypted });
       }
 
       if (errors.length) {
@@ -318,6 +332,7 @@ export async function handleAccounts(request, env, path) {
             realName: item.realName,
             accountType: item.accountType,
             ownership: item.ownership,
+            status: item.status,
             credentialsEncrypted: item.credentialsEncrypted,
             ...(item.legacyPasswordEncrypted !== undefined ? { legacyPasswordEncrypted: item.legacyPasswordEncrypted } : {})
           }, { action: 'full_overwrite_import', metadata: { source: 'excel_file', sourceRow: item.sourceRow, sourceFilename } });
@@ -364,6 +379,9 @@ export async function handleAccounts(request, env, path) {
       const realName = String(raw.realName || '').trim();
       const accountType = String(raw.accountType || '').trim();
       const ownership = normalizeOwnership(raw.ownership, accountSerial);
+      // 狀態僅在導入列明確給合法值時才更新，避免空白列把停用帳號洗回生效。
+      const rawStatus = String(raw.status || '').trim();
+      const accountStatus = ACCOUNT_STATUSES.includes(rawStatus) ? rawStatus : '';
       if (!accountSerial || !account) {
         failed += 1; results.push({ row: sourceRow, success: false, accountSerial, account, message: '账号序号和账号不能为空' }); continue;
       }
@@ -391,7 +409,7 @@ export async function handleAccounts(request, env, path) {
           if (plainPasswords[type].length > 0) passwordUpdates[type] = plainPasswords[type];
         }
         const credentialsEncrypted = await encryptPasswordUpdates(passwordUpdates, config);
-        const metadataChanged = !existing || (realName && realName !== existing.realName) || (accountType && accountType !== existing.accountType) || (ownership && ownership !== existing.ownership);
+        const metadataChanged = !existing || (realName && realName !== existing.realName) || (accountType && accountType !== existing.accountType) || (ownership && ownership !== existing.ownership) || (accountStatus && accountStatus !== existing.status);
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
           : undefined;
@@ -406,6 +424,7 @@ export async function handleAccounts(request, env, path) {
           ...(existing ? (realName ? { realName } : {}) : { realName }),
           ...(existing ? (accountType ? { accountType } : {}) : { accountType }),
           ...(existing ? (ownership ? { ownership } : {}) : { ownership }),
+          ...(accountStatus ? { status: accountStatus } : {}),
           credentialsEncrypted,
           ...(legacyPasswordEncrypted !== undefined ? { legacyPasswordEncrypted } : {})
         }, { action: existing ? 'bulk_import_update' : 'bulk_import_create', metadata: { source: 'excel_import', sourceRow, sourceFilename } });
@@ -421,6 +440,39 @@ export async function handleAccounts(request, env, path) {
 
     const processed = created + updated + unchanged;
     return json({ success: failed === 0, partial: processed > 0 && failed > 0, mode: 'merge', created, updated, unchanged, failed, total: rows.length, results }, processed > 0 ? 200 : 400);
+  }
+
+  // Batch J 需求 6：SuperAdmin 導出全部帳號數據（含明文密碼，Mile 確認）。
+  // Admin 不可導出（403）；明文只在此路徑回應，不寫入 log。
+  if (path === '/accounts/export' && method === 'GET') {
+    const config = await getConfig(env);
+    if (!(await isSuperAdminUnlocked(request, config))) {
+      return json({ success: false, message: '导出全部账号数据（含明文密码）需要先进入 SuperAdmin mode，Admin 不可导出' }, 403);
+    }
+    const rows = await listAllRaw(env);
+    const items = [];
+    for (const row of rows) {
+      const sensitive = await decryptPasswords(row, config);
+      const decryptFailed = ACCOUNT_CREDENTIAL_TYPES.filter((type) => sensitive.failed[type]);
+      if (sensitive.legacyFailed) decryptFailed.push('legacy');
+      items.push({
+        accountSerial: row.accountSerial,
+        account: row.account,
+        realName: row.realName || '',
+        accountType: row.accountType || '',
+        tapnowPassword: sensitive.passwords.tapnow || '',
+        jimengPassword: sensitive.passwords.jimeng || '',
+        wechatPassword: sensitive.passwords.wechat || '',
+        qqPassword: sensitive.passwords.qq || '',
+        legacyPassword: sensitive.legacyPassword || '',
+        ownership: row.ownership || '',
+        status: row.status || '生效',
+        createdAt: row.createdAt || '',
+        updatedAt: row.updatedAt || '',
+        ...(decryptFailed.length ? { passwordDecryptFailed: decryptFailed } : {})
+      });
+    }
+    return json({ success: true, total: items.length, items });
   }
 
   if (path === '/accounts/options' && method === 'GET') return json({ success: true, items: await listOptions(env) });
@@ -515,6 +567,7 @@ export async function handleAccounts(request, env, path) {
       realName: String(body?.realName || '').trim(),
       accountType: String(body?.accountType || '').trim(),
       ownership,
+      status: normalizeAccountStatus(body?.status),
       credentialsEncrypted
     }, { action: 'manual_create' });
     return json(result, result.success ? 201 : 400);
@@ -540,6 +593,7 @@ export async function handleAccounts(request, env, path) {
           realName: row.realName,
           accountType: row.accountType,
           ownership: row.ownership || '',
+          status: row.status || '生效',
           credentialStatus: row.credentialStatus,
           hasPassword: row.hasPassword,
           hasLegacyPassword: row.hasLegacyPassword,
@@ -568,6 +622,7 @@ export async function handleAccounts(request, env, path) {
         realName: String(body?.realName ?? current.realName ?? '').trim(),
         accountType: String(body?.accountType ?? current.accountType ?? '').trim(),
         ...(body?.ownership !== undefined ? { ownership: normalizeOwnership(body.ownership, String(body?.accountSerial || current.accountSerial)) } : {}),
+        ...(body?.status !== undefined ? { status: normalizeAccountStatus(body.status, current.status || '生效') } : {}),
         credentialsEncrypted,
         ...(body?.clearLegacyPassword ? { legacyPasswordEncrypted: '' } : {})
       });
@@ -604,6 +659,8 @@ export async function handleAccounts(request, env, path) {
         account: row.account,
         realName: row.realName,
         accountType: row.accountType,
+        ownership: row.ownership || '',
+        status: row.status || '生效',
         credentialStatus: row.credentialStatus,
         hasPassword: row.hasPassword,
         hasLegacyPassword: row.hasLegacyPassword,
@@ -631,6 +688,8 @@ export async function handleAccounts(request, env, path) {
       account: String(body?.account || '').trim(),
       realName: String(body?.realName ?? current.realName ?? '').trim(),
       accountType: String(body?.accountType ?? current.accountType ?? '').trim(),
+      ...(body?.ownership !== undefined ? { ownership: normalizeOwnership(body.ownership, String(body?.accountSerial || serial)) } : {}),
+      ...(body?.status !== undefined ? { status: normalizeAccountStatus(body.status, current.status || '生效') } : {}),
       credentialsEncrypted,
       ...(body?.clearLegacyPassword ? { legacyPasswordEncrypted: '' } : {})
     });

@@ -395,7 +395,8 @@ async function createSubscription(subscription, env, options = {}) {
     await subRepo.save(env, newSubscription);
     await syncFromSubscription(env, newSubscription, {
       action: options.historyAction === 'import' ? 'subscription_import' : 'subscription_create',
-      syncPassword: false
+      syncPassword: false,
+      onlyIfExists: true
     });
     await recordSubscriptionChange(
       env,
@@ -626,7 +627,7 @@ async function updateSubscription(id, subscription, env, editOptions = {}) {
 
     await subRepo.save(env, merged);
     if (!editOptions.preserveEnteredDates || accountChanged) {
-      await syncFromSubscription(env, merged, { action: 'subscription_update', syncPassword: false });
+      await syncFromSubscription(env, merged, { action: 'subscription_update', syncPassword: false, onlyIfExists: true });
     }
     await recordSubscriptionChange(env, 'update', merged);
     if (merged.category) await addCategory(env, merged.category);
@@ -926,7 +927,7 @@ async function patchSubscriptionFields(id, changes, env) {
 
     const allowed = new Set([
       'customType', 'category', 'memberLevel', 'users', 'points', 'amount', 'currency',
-      'subscriptionMode', 'isActive', 'autoRenew', 'notes'
+      'subscriptionMode', 'isActive', 'autoRenew', 'notes', 'periodValue', 'periodUnit'
     ]);
     const patch = {};
     Object.entries(changes || {}).forEach(([key, value]) => {
@@ -938,10 +939,13 @@ async function patchSubscriptionFields(id, changes, env) {
       else if (key === 'currency') patch[key] = String(value || existing.currency || 'CNY').trim().toUpperCase();
       else if (key === 'subscriptionMode') patch[key] = value === 'reset' ? 'reset' : 'cycle';
       else if (key === 'isActive') patch[key] = !!value;
-      else if (key === 'autoRenew') patch[key] = existing.periodUnit === 'single' ? false : !!value;
+      else if (key === 'periodUnit') patch[key] = ['single', 'day', 'month', 'year'].includes(value) ? value : existing.periodUnit;
+      else if (key === 'periodValue') patch[key] = Number.isInteger(Number(value)) && Number(value) >= 1 ? Number(value) : existing.periodValue;
+      else if (key === 'autoRenew') patch[key] = (patch.periodUnit || existing.periodUnit) === 'single' ? false : !!value;
       else if (key === 'notes') patch[key] = String(value == null ? '' : value);
     });
 
+    if (patch.periodUnit === 'single') { patch.periodValue = 1; patch.autoRenew = false; }
     if (Object.keys(patch).length === 0) return { success: false, message: '没有可修改字段' };
 
     const updated = {

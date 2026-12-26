@@ -23,6 +23,7 @@ import {
   syncFromSubscription
 } from '../src/data/accounts.repo.js';
 import { handleAccounts } from '../src/api/handlers/accounts.js';
+import { generateJWT } from '../src/core/auth.js';
 
 async function clearKv() {
   const list = await env.SUBSCRIPTIONS_KV.list();
@@ -46,7 +47,7 @@ function createFakeD1() {
     const s = sql.replace(/\s+/g, ' ').trim();
     if (/^(CREATE|DROP TABLE|ALTER TABLE)/.test(s)) return [];
     if (s.startsWith('PRAGMA table_info(accounts)')) {
-      return ['account', 'account_serial', 'real_name', 'account_type', 'ownership']
+      return ['account', 'account_serial', 'real_name', 'account_type', 'ownership', 'status']
         .map((name) => ({ name, pk: name === 'account' ? 1 : 0 }));
     }
     if (s.startsWith('PRAGMA table_info(account_credentials)')) {
@@ -55,7 +56,7 @@ function createFakeD1() {
     if (s.startsWith("UPDATE accounts SET ownership = '")) {
       const ownership = s.includes("'公司'") ? '公司' : '个人';
       for (const row of tables.accounts) {
-        if (!row.ownership && parseNum(ownership, row.account_serial) !== null) row.ownership = ownership;
+        if (!row.ownership && String(row.account_serial || '').includes(ownership)) row.ownership = ownership;
       }
       return [];
     }
@@ -103,16 +104,16 @@ function createFakeD1() {
     if (s.startsWith('INSERT INTO subscriptions_current') || s.startsWith('INSERT INTO subscription_history') || s.startsWith('INSERT INTO schema_meta')) return [];
     if (s.startsWith('SELECT COUNT(*) AS count FROM subscriptions_current')) return [{ count: 0 }];
     if (s.startsWith('INSERT INTO accounts')) {
-      const [account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership] = binds;
+      const [account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership, status] = binds;
       const row = tables.accounts.find((r) => r.account === account);
-      if (row) Object.assign(row, { account_serial, password_encrypted, source_subscription_id, updated_at, real_name, account_type, ownership });
-      else tables.accounts.push({ account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership });
+      if (row) Object.assign(row, { account_serial, password_encrypted, source_subscription_id, updated_at, real_name, account_type, ownership, status });
+      else tables.accounts.push({ account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership, status });
       return [];
     }
     if (s.startsWith('UPDATE accounts SET account_serial=?')) {
-      const [account_serial, account, password_encrypted, real_name, account_type, ownership, updated_at, oldAccount] = binds;
+      const [account_serial, account, password_encrypted, real_name, account_type, ownership, status, updated_at, oldAccount] = binds;
       const row = tables.accounts.find((r) => r.account === oldAccount);
-      if (row) Object.assign(row, { account_serial, account, password_encrypted, real_name, account_type, ownership, updated_at });
+      if (row) Object.assign(row, { account_serial, account, password_encrypted, real_name, account_type, ownership, status, updated_at });
       return [];
     }
     if (s.startsWith('UPDATE account_credentials SET account=?')) {
@@ -127,7 +128,7 @@ function createFakeD1() {
       let rows = tables.accounts;
       if (s.includes('LIKE')) {
         const q = String(binds[0]).replace(/%/g, '');
-        rows = rows.filter((r) => [r.account_serial, r.account, r.real_name, r.account_type, r.ownership]
+        rows = rows.filter((r) => [r.account_serial, r.account, r.real_name, r.account_type, r.ownership, r.status]
           .some((v) => String(v || '').includes(q)));
       }
       return [{ count: rows.length }];
@@ -137,9 +138,9 @@ function createFakeD1() {
       let rest = binds;
       if (s.includes('LIKE')) {
         const q = String(binds[0]).replace(/%/g, '');
-        rows = rows.filter((r) => [r.account_serial, r.account, r.real_name, r.account_type, r.ownership]
+        rows = rows.filter((r) => [r.account_serial, r.account, r.real_name, r.account_type, r.ownership, r.status]
           .some((v) => String(v || '').includes(q)));
-        rest = binds.slice(5);
+        rest = binds.slice(6);
       }
       const sortOwnership = s.includes('a.ownership COLLATE');
       const desc = s.includes('DESC');
@@ -188,9 +189,10 @@ const fakeDb = createFakeD1();
 const d1Env = { SUBSCRIPTIONS_KV: env.SUBSCRIPTIONS_KV, SUBSCRIPTIONS_DB: fakeDb };
 
 async function callAccounts(path, method = 'GET', body) {
+  const token = await generateJWT('admin', 'test-secret:superadmin', { ttlSeconds: 1800, extra: { role: 'superadmin' } });
   const res = await handleAccounts(new Request(`http://localhost/api${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Cookie: `superadmin_token=${token}` },
     ...(body ? { body: JSON.stringify(body) } : {})
   }), d1Env, path.split('?')[0]);
   return { res, body: await res.json() };
@@ -205,13 +207,14 @@ beforeEach(async () => {
 });
 
 describe('Batch C ownership 純函數與 migration', () => {
-  it('inferOwnership 僅認 ^公司\\d+號$ / ^个人\\d+號$', () => {
+  it('inferOwnership 依序號含有公司/个人判斷（Batch I）', () => {
     expect(inferOwnership('公司01號')).toBe('公司');
     expect(inferOwnership('公司123號')).toBe('公司');
     expect(inferOwnership('个人7號')).toBe('个人');
     expect(inferOwnership('配音供应商')).toBe('');
-    expect(inferOwnership('公司號')).toBe('');
-    expect(inferOwnership('公司1a號')).toBe('');
+    expect(inferOwnership('公司號')).toBe('公司');
+    expect(inferOwnership('XY公司帳號')).toBe('公司');
+    expect(inferOwnership('某个人用')).toBe('个人');
     expect(inferOwnership('A-001')).toBe('');
   });
   it('normalize/parse/format', () => {

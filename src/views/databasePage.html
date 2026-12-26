@@ -46,7 +46,7 @@
     .table-wrap { box-shadow: 0 4px 10px rgba(15,23,42,.06); }
     html.dark .table-wrap { box-shadow: 0 4px 14px rgba(0,0,0,.35); }
     .db-grid-table { table-layout: fixed; min-width: 1280px; }
-    .db-basic-grid-table { table-layout: fixed; min-width: 780px; }
+    .db-basic-grid-table { table-layout: fixed; min-width: 1180px; }
     .db-grid-table th, .db-basic-grid-table th { position: relative; user-select: none; white-space: nowrap; overflow: visible; }
     .db-grid-table th[data-col], .db-basic-grid-table th[data-basic-col] { cursor: grab; padding-right: 2rem; }
     .db-grid-table th[data-col="select"], .db-grid-table th[data-col="actions"],
@@ -54,9 +54,9 @@
     .db-grid-table th.db-dragging, .db-basic-grid-table th.db-dragging { opacity: .45; }
     .db-grid-table td, .db-basic-grid-table td { overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
     .db-header-label { display:inline-block; max-width:calc(100% - 1.4rem); overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
-    .db-sort-btn { position:absolute; right:9px; top:50%; transform:translateY(-50%); color:#9ca3af; font-size:.7rem; padding:.15rem .2rem; border-radius:.25rem; z-index:2; }
+    .db-sort-btn { position:absolute; right:18px; min-width:18px; min-height:18px; top:50%; transform:translateY(-50%); color:#9ca3af; font-size:.7rem; padding:.15rem .2rem; border-radius:.25rem; z-index:2; }
     .db-sort-btn:hover, .db-sort-btn.active { color: #4f46e5; background: #eef2ff; }
-    .db-resize-grip { position:absolute; right:-2px; top:0; width:7px; height:100%; cursor:col-resize; z-index:3; }
+    .db-resize-grip { position:absolute; right:-2px; top:0; width:5px; height:100%; cursor:col-resize; z-index:3; }
     .db-resize-grip:hover { background: rgba(79,70,229,.18); }
     .db-cell-editable { cursor: cell; }
     .db-cell-editable:hover { background: #f8fafc; }
@@ -197,6 +197,15 @@
             <button id="basicMenuResetBtn" type="button" disabled class="inline-flex items-center justify-center border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium transition disabled:opacity-40 disabled:cursor-not-allowed">
               <i class="fas fa-undo mr-2"></i>重置該類別
             </button>
+            <button id="basicMenuTemplateBtn" type="button" class="inline-flex items-center justify-center border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-file-excel text-emerald-600 mr-2"></i>下載模板
+            </button>
+            <button id="basicMenuExportBtn" type="button" class="inline-flex items-center justify-center border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-file-export text-blue-600 mr-2"></i>導出
+            </button>
+            <button id="basicMenuImportBtn" type="button" class="inline-flex items-center justify-center border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-file-import mr-2"></i>導入
+            </button>
           </div>
           <div class="relative flex-1 min-w-0">
             <input id="basicMenuSearchInput" type="text" placeholder="搜尋名稱或類別..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
@@ -230,15 +239,17 @@
           <table id="basicMenuTable" class="w-full divide-y divide-gray-200 db-basic-grid-table">
             <thead class="bg-gray-50">
               <tr>
-                <th data-basic-col="group" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">類別</th>
-                <th data-basic-col="value" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">名稱</th>
-                <th data-basic-col="sortOrder" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">排序</th>
+                <th data-basic-col="users" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">使用人</th>
+                <th data-basic-col="subscriptionNames" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">訂閱名稱</th>
+                <th data-basic-col="memberLevels" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">會員級別</th>
+                <th data-basic-col="subscriptionTypes" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">訂閱類型</th>
+                <th data-basic-col="categories" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">分類標籤</th>
                 <th data-basic-col="updatedAt" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">最後修改時間</th>
                 <th data-basic-col="actions" class="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody id="basicMenuBody" class="divide-y divide-gray-200">
-              <tr><td colspan="5" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>
+              <tr><td colspan="7" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>
             </tbody>
           </table>
         </div>
@@ -257,7 +268,7 @@
               <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Database · 账号数据库</h1>
               <span class="inline-flex items-center rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1 text-xs font-semibold">D1 Accounts</span>
             </div>
-            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">独立管理账号序号、账号、实名人、账号类型，以及 Tapnow / 即梦 / 微信 / QQ 四组独立加密密码。普通 Admin 只显示密码状态；进入 SuperAdmin mode 后才显示明文。</p>
+            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">独立管理账号序号、账号、实名人、账号类型，以及 Tapnow / 即梦 / 微信 / QQ 四组独立加密密码。Admin 为只读模式（只显示密码状态）；进入 SuperAdmin mode 后才可编辑修改并显示明文。</p>
           </div>
         </div>
         <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center lg:items-stretch xl:items-center gap-2 lg:flex-shrink-0">
@@ -272,7 +283,7 @@
     <section class="db-card db-toolbar bg-white border border-gray-200 shadow-sm p-5 mb-5">
       <div class="flex flex-col xl:flex-row xl:items-center gap-4">
         <div class="relative flex-1 min-w-0">
-          <input id="searchInput" type="text" placeholder="搜索账号序号、公/私、账号、实名人或账号类型..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+          <input id="searchInput" type="text" placeholder="搜索账号序号、公/私、状态、账号、实名人或账号类型..." class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
           <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-search"></i></span>
         </div>
         <div class="flex flex-col sm:flex-row gap-2 sm:gap-3 xl:flex-shrink-0">
@@ -281,6 +292,9 @@
           </a>
           <button id="openAccountImportBtn" type="button" class="inline-flex items-center justify-center border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
             <i class="fas fa-table mr-2"></i>批量导入
+          </button>
+          <button id="exportAccountsBtn" type="button" class="hidden inline-flex items-center justify-center border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+            <i class="fas fa-file-export mr-2"></i>導出全部數據
           </button>
           <button id="addAccountBtn" type="button" class="inline-flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
             <i class="fas fa-plus mr-2"></i>新增账号
@@ -330,6 +344,7 @@
               <th data-col="select" draggable="true" class="px-3 py-3 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">选择</th>
               <th data-col="accountSerial" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号序号</th>
               <th data-col="ownership" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">公/私</th>
+              <th data-col="status" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">状态</th>
               <th data-col="account" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号</th>
               <th data-col="realName" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">实名人</th>
               <th data-col="accountType" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">账号类型</th>
@@ -365,12 +380,57 @@
     </div>
   </main>
 
+
+  <div id="basicMenuImportModal" class="fixed inset-0 z-50 hidden bg-gray-900 bg-opacity-50 overflow-y-auto">
+    <div class="relative max-w-4xl mx-4 md:mx-auto my-8 md:my-12 bg-white rounded-xl shadow-2xl overflow-hidden">
+      <div class="px-6 py-5 border-b border-gray-200 flex items-start justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-gray-900"><i class="fas fa-file-import text-emerald-600 mr-2"></i>基礎資料庫導入</h2>
+          <p class="text-sm text-gray-500 mt-1">Excel 欄位：使用人、訂閱名稱、會員級別、訂閱類型、分類標籤（每欄一組，一行一項）。導入先對比預覽：不存在的新增、完全相同跳過。</p>
+        </div>
+        <button id="closeBasicMenuImportModal" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="關閉導入"><i class="fas fa-times text-xl"></i></button>
+      </div>
+      <div class="p-6 space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <label class="block text-sm font-semibold text-gray-700 mb-2">直接導入 Excel 文件</label>
+            <input id="basicMenuImportFile" type="file" accept=".xlsx,.xls,.csv,.tsv" class="block w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border-0 file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200">
+            <div id="basicMenuImportFileInfo" class="text-xs text-gray-500 mt-2">支持 .xlsx / .xls / .csv / .tsv；讀取第一個工作表。</div>
+          </div>
+          <div class="rounded-lg border border-red-200 bg-red-50 p-4">
+            <label class="flex items-start gap-3 cursor-pointer">
+              <input id="basicMenuImportOverwrite" type="checkbox" class="mt-1 h-4 w-4 text-red-600 border-red-300 rounded focus:ring-red-500">
+              <span>
+                <span class="block text-sm font-semibold text-red-800">覆蓋導入</span>
+                <span class="block text-xs text-red-700 mt-1">勾選後，導入檔包含的組別將以導入內容整組取代（含排序）；導入檔未包含的既有選項會被刪除。未勾選只新增不存在的選項，絕不刪除。</span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <div>
+          <label for="basicMenuImportPaste" class="block text-sm font-semibold text-gray-700 mb-2">或粘貼 Excel 數據</label>
+          <textarea id="basicMenuImportPaste" rows="6" class="w-full px-3 py-3 border border-gray-300 rounded-lg font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500 bg-white" placeholder="使用人&#9;訂閱名稱&#9;會員級別&#9;訂閱類型&#9;分類標籤"></textarea>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2 sm:items-center">
+          <button id="basicMenuImportPreviewBtn" type="button" class="inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium"><i class="fas fa-search mr-2"></i>對比預覽</button>
+          <div id="basicMenuImportSummary" class="sm:ml-auto text-sm text-gray-500"></div>
+        </div>
+        <div id="basicMenuImportPreview" class="hidden border border-gray-200 rounded-lg overflow-hidden"></div>
+        <div id="basicMenuImportResult" class="hidden rounded-lg border p-4 text-sm"></div>
+      </div>
+      <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+        <button id="cancelBasicMenuImportBtn" type="button" class="px-4 py-2.5 border border-gray-300 bg-white rounded-lg text-gray-700 hover:bg-gray-50">取消</button>
+        <button id="executeBasicMenuImportBtn" type="button" disabled class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"><i class="fas fa-file-import mr-2"></i>套用導入</button>
+      </div>
+    </div>
+  </div>
+
   <div id="accountImportModal" class="fixed inset-0 z-50 hidden bg-gray-900 bg-opacity-50 overflow-y-auto">
     <div class="relative max-w-5xl mx-4 md:mx-auto my-8 md:my-12 bg-white rounded-xl shadow-2xl overflow-hidden">
       <div class="px-6 py-5 border-b border-gray-200 flex items-start justify-between gap-4">
         <div>
           <h2 class="text-xl font-semibold text-gray-900"><i class="fas fa-file-import text-emerald-600 mr-2"></i>账号数据库批量导入</h2>
-          <p class="text-sm text-gray-500 mt-1">支持直接选择 Excel 文件导入，也支持从 Excel 复制并粘贴。默认列顺序：账号序号、账号、实名人、账号类型、Tapnow密码、即梦密码、微信密码、QQ密码、公/私（公/私可填公司/个人，留空依序号前綴推断）。</p>
+          <p class="text-sm text-gray-500 mt-1">支持直接选择 Excel 文件导入，也支持从 Excel 复制并粘贴。默认列顺序：账号序号、账号、实名人、账号类型、Tapnow密码、即梦密码、微信密码、QQ密码、公/私、状态（公/私可填公司/个人，留空依序号含有公司/个人自动判断；状态可填生效/停用，留空默认生效且合并导入不覆盖既有状态）。</p>
         </div>
         <button id="closeAccountImportModal" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="关闭批量导入"><i class="fas fa-times text-xl"></i></button>
       </div>
@@ -431,6 +491,7 @@
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">实名人</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">账号类型</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">公/私</th>
+                  <th class="px-3 py-2 text-left font-semibold text-gray-600">状态</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">Tapnow</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">即梦</th>
                   <th class="px-3 py-2 text-left font-semibold text-gray-600">微信</th>
@@ -501,6 +562,14 @@
             <label for="accountType" class="block text-sm font-medium text-gray-700 mb-1">账号类型</label>
             <input id="accountType" type="text" list="accountTypeOptions" placeholder="例如：手机号 / 邮箱 / 微信 / QQ" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
             <datalist id="accountTypeOptions"></datalist>
+          </div>
+          <div>
+            <label for="accountStatus" class="block text-sm font-medium text-gray-700 mb-1">状态</label>
+            <select id="accountStatus" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white">
+              <option value="生效" selected>生效</option>
+              <option value="停用">停用</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">停用账号在添加新订阅填入时会弹窗提示；默认生效。</p>
           </div>
         </div>
 
@@ -588,7 +657,7 @@
     // ── Batch D：帳號密碼表頭篩選（後端 facets + filters 參數） ─────────
     // 篩選狀態只屬帳號 Tab，獨立 key；欄序/欄寬/模板沿用舊 database key 不變。
     const ACCOUNT_FILTER_KEY = 'databaseAccountsHeaderFiltersV1';
-    const ACCOUNT_FILTER_FIELDS = ['accountSerial', 'ownership', 'account', 'realName', 'accountType', 'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt'];
+    const ACCOUNT_FILTER_FIELDS = ['accountSerial', 'ownership', 'status', 'account', 'realName', 'accountType', 'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt'];
     function loadAccountHeaderFilters() {
       try {
         const parsed = JSON.parse(localStorage.getItem(ACCOUNT_FILTER_KEY) || '{}');
@@ -726,9 +795,9 @@
 
     // ── Batch B：基礎資料庫（與管理菜單共用 /api/menu-options） ───────
     const BASIC_MENU_GROUPS = [
+      { key: 'users', label: '使用人' },
       { key: 'subscriptionNames', label: '訂閱名稱' },
       { key: 'memberLevels', label: '會員級別' },
-      { key: 'users', label: '使用人' },
       { key: 'subscriptionTypes', label: '訂閱類型' },
       { key: 'categories', label: '分類標籤' }
     ];
@@ -743,11 +812,14 @@
 
     // ── Batch D：基礎資料庫表版面狀態（與帳號 Tab 完全分離） ──────────
     // 欄序/欄寬/排序/表頭篩選存獨立 key；操作欄固定最後，不可拖拽/篩選。
-    const BASIC_TABLE_STATE_KEY = 'databaseBasicTableStateV1';
+    const BASIC_TABLE_STATE_KEY = 'databaseBasicTableStateV2';
+    // Batch G：五組並排欄（使用人|訂閱名稱|會員級別|訂閱類型|分類標籤|最後修改時間|操作）
     const BASIC_TABLE_COLS = [
-      { id: 'group', label: '類別', width: 150 },
-      { id: 'value', label: '名稱', width: 320 },
-      { id: 'sortOrder', label: '排序', width: 90 },
+      { id: 'users', label: '使用人', width: 150 },
+      { id: 'subscriptionNames', label: '訂閱名稱', width: 200 },
+      { id: 'memberLevels', label: '會員級別', width: 150 },
+      { id: 'subscriptionTypes', label: '訂閱類型', width: 150 },
+      { id: 'categories', label: '分類標籤', width: 150 },
       { id: 'updatedAt', label: '最後修改時間', width: 190 },
       { id: 'actions', label: '操作', width: 300 }
     ];
@@ -797,13 +869,10 @@
     function hasBasicHeaderFilter(col) {
       return Object.prototype.hasOwnProperty.call(basicTableState.filters, col);
     }
-    // 篩選值與顯示一致：類別用中文標籤、排序用組內序號、時間用顯示字串。
+    // 篩選值與顯示一致：組別欄只在所屬組別顯示選項名，其餘組別欄為空；時間用顯示字串。
     function basicFilterValue(item, col, groupIndexValue) {
-      if (col === 'group') return basicMenuGroupLabel(item.group);
-      if (col === 'value') return String(item.value || '');
-      if (col === 'sortOrder') return String((groupIndexValue || 0) + 1);
       if (col === 'updatedAt') return item.updatedAt ? formatTime(item.updatedAt) : '—';
-      return '';
+      return item.group === col ? String(item.value || '') : '';
     }
     function basicGroupIndexMap() {
       const index = new Map();
@@ -824,19 +893,15 @@
       });
       return [...counts.entries()]
         .map(([value, count]) => ({ value, count }))
-        .sort((a, b) => (col === 'sortOrder'
-          ? Number(a.value) - Number(b.value)
-          : a.value.localeCompare(b.value, 'zh-Hans-CN', { numeric: true })));
+        .sort((a, b) => ((a.value === '') - (b.value === '')) ||
+          a.value.localeCompare(b.value, 'zh-Hans-CN', { numeric: true }));
     }
     function compareBasicTableValues(a, b, col, groupIndex) {
-      if (col === 'sortOrder') {
-        return ((groupIndex.get(a.group + '\u0000' + a.value) || 0) - (groupIndex.get(b.group + '\u0000' + b.value) || 0)) ||
-          basicMenuGroupLabel(a.group).localeCompare(basicMenuGroupLabel(b.group), 'zh-Hans-CN');
-      }
       if (col === 'updatedAt') return (Date.parse(a.updatedAt || '') || 0) - (Date.parse(b.updatedAt || '') || 0);
       const av = basicFilterValue(a, col, 0);
       const bv = basicFilterValue(b, col, 0);
-      return av.localeCompare(bv, 'zh-Hans-CN', { numeric: true });
+      // 組別欄排序：該組選項在前依名稱排序，其餘組別（空欄）排後。
+      return ((av === '') - (bv === '')) || av.localeCompare(bv, 'zh-Hans-CN', { numeric: true });
     }
     function ensureBasicHeaders() {
       document.querySelectorAll('#basicMenuTable thead th[data-basic-col]').forEach((th) => {
@@ -896,7 +961,7 @@
       const desktop = window.innerWidth > 768;
       basicTableState.order.forEach((id) => {
         const w = Number(basicTableState.widths[id] || BASIC_COL_DEF[id].width);
-        table.querySelectorAll('[data-basic-col="' + id + '"]').forEach((el) => {
+        table.querySelectorAll('th[data-basic-col="' + id + '"], td[data-basic-col="' + id + '"]').forEach((el) => {
           el.style.width = desktop ? w + 'px' : '';
           el.style.minWidth = desktop ? w + 'px' : '';
           el.style.maxWidth = desktop ? w + 'px' : '';
@@ -1202,7 +1267,7 @@
       ensureBasicHeaders();
       updateBasicFilterUi();
       if (!visible.length) {
-        body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-gray-500">' +
+        body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-gray-500">' +
           (basicMenuItems.length ? '沒有符合篩選或搜尋條件的項目' : '尚無基礎資料，可在上方新增') + '</td></tr>';
         applyBasicLayout();
         return;
@@ -1216,10 +1281,11 @@
           '<button type="button" class="basic-menu-action ' + extraClass + ' disabled:opacity-40 disabled:cursor-not-allowed" data-basic-action="' + action +
           '" data-basic-group="' + encodedGroup + '" data-basic-value="' + encodedValue + '"' + (disabled ? ' disabled' : '') +
           '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>';
-        return '<tr class="hover:bg-gray-50">' +
-          '<td data-basic-col="group" data-label="類別" class="px-4 py-3 text-sm text-gray-700 whitespace-nowrap">' + escapeHtml(basicMenuGroupLabel(item.group)) + '</td>' +
-          '<td data-basic-col="value" data-label="名稱" class="px-4 py-3 text-sm font-medium text-gray-900 break-all">' + escapeHtml(item.value) + '</td>' +
-          '<td data-basic-col="sortOrder" data-label="排序" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + (index + 1) + '</td>' +
+        const groupCells = BASIC_MENU_GROUPS.map((g) =>
+          '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="px-4 py-3 text-sm break-all ' +
+          (item.group === g.key ? 'font-medium text-gray-900' : 'text-gray-300') + '">' +
+          (item.group === g.key ? escapeHtml(item.value) : '') + '</td>').join('');
+        return '<tr class="hover:bg-gray-50">' + groupCells +
           '<td data-basic-col="updatedAt" data-label="最後修改時間" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatBasicMenuUpdatedAt(item.updatedAt)) + '</td>' +
           '<td data-basic-col="actions" data-label="操作" class="px-4 py-3 text-sm text-right whitespace-nowrap">' +
             actionBtn('move-up', '上移', 'fa-arrow-up', 'text-gray-600 hover:text-gray-900 mr-3', basicMenuBusy || index === 0) +
@@ -1240,7 +1306,7 @@
     async function loadBasicMenuOptions() {
       const body = document.getElementById('basicMenuBody');
       if (body && !basicMenuLoaded) {
-        body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>';
+        body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>';
       }
       try {
         const data = await api('/api/menu-options');
@@ -1248,7 +1314,7 @@
       } catch (error) {
         basicMenuLoaded = false;
         if (body) {
-          body.innerHTML = '<tr><td colspan="5" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
+          body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
         }
         const summary = document.getElementById('basicMenuSummary');
         if (summary) summary.textContent = '載入失敗';
@@ -1349,6 +1415,246 @@
         body: JSON.stringify({ group })
       }), '已重置「' + basicMenuGroupLabel(group) + '」');
     }
+    // ── Batch J 需求 5：基礎資料庫模板/導出/導入 ─────────────────────
+    const BASIC_MENU_IMPORT_ALIASES = {
+      users: ['使用人', 'users'],
+      subscriptionNames: ['訂閱名稱', '订阅名称', 'subscriptionnames'],
+      memberLevels: ['會員級別', '会员级别', 'memberlevels'],
+      subscriptionTypes: ['訂閱類型', '订阅类型', 'subscriptiontypes'],
+      categories: ['分類標籤', '分类标签', 'categories']
+    };
+    let basicMenuImportMenus = null;
+    let basicMenuImportDiff = null;
+
+    function basicMenuColumns(menus) {
+      const lists = BASIC_MENU_GROUPS.map((g) => (menus && Array.isArray(menus[g.key]) ? menus[g.key] : []));
+      const rows = [BASIC_MENU_GROUPS.map((g) => g.label)];
+      const max = Math.max(0, ...lists.map((list) => list.length));
+      for (let i = 0; i < max; i++) rows.push(lists.map((list) => list[i] || ''));
+      return rows;
+    }
+
+    function downloadBasicMenuWorkbook(menus, filename, sheetName) {
+      if (typeof XLSX === 'undefined') { showToast('Excel 組件未載入，請檢查網絡後重試', 'error'); return false; }
+      const ws = XLSX.utils.aoa_to_sheet(basicMenuColumns(menus));
+      ws['!cols'] = BASIC_MENU_GROUPS.map(() => ({ wch: 22 }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, filename, { compression: true });
+      return true;
+    }
+
+    function downloadBasicMenuTemplate() {
+      if (downloadBasicMenuWorkbook({}, 'SubsTracker_基礎資料庫導入模板.xlsx', '基礎資料庫')) {
+        showToast('已下載基礎資料庫模板', 'success');
+      }
+    }
+
+    async function exportBasicMenu() {
+      try {
+        const data = await api('/api/menu-options');
+        const menus = data.menus || {};
+        const stamp = new Date().toISOString().slice(0, 10);
+        if (downloadBasicMenuWorkbook(menus, 'SubsTracker_基礎資料庫_' + stamp + '.xlsx', '基礎資料庫')) {
+          const total = BASIC_MENU_GROUPS.reduce((sum, g) => sum + (Array.isArray(menus[g.key]) ? menus[g.key].length : 0), 0);
+          showToast('已導出完整基礎資料庫（' + total + ' 項），可直接再導入', 'success');
+        }
+      } catch (error) { showToast(error.message, 'error'); }
+    }
+
+    function parseBasicMenuTable(table) {
+      const rows = (Array.isArray(table) ? table : []).filter((row) => Array.isArray(row) && row.some((v) => String(v == null ? '' : v).trim() !== ''));
+      if (!rows.length) throw new Error('沒有可導入的數據');
+      const norm = (v) => String(v == null ? '' : v).replace(/^﻿/, '').replace(/\s+/g, '').trim().toLowerCase();
+      const first = rows[0].map(norm);
+      const mapping = {};
+      BASIC_MENU_GROUPS.forEach((g) => {
+        const idx = first.findIndex((v) => BASIC_MENU_IMPORT_ALIASES[g.key].some((name) => norm(name) === v));
+        if (idx >= 0) mapping[g.key] = idx;
+      });
+      const hasHeader = Object.keys(mapping).length > 0;
+      if (!hasHeader) BASIC_MENU_GROUPS.forEach((g, i) => { mapping[g.key] = i; });
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+      const menus = {};
+      Object.entries(mapping).forEach(([group, idx]) => {
+        menus[group] = dataRows.map((row) => String(row[idx] == null ? '' : row[idx]).trim()).filter(Boolean);
+      });
+      if (!Object.values(menus).some((list) => list.length)) throw new Error('導入內容為空（五組皆無選項）');
+      return menus;
+    }
+
+    function openBasicMenuImportModal() {
+      basicMenuImportMenus = null;
+      basicMenuImportDiff = null;
+      document.getElementById('basicMenuImportFile').value = '';
+      document.getElementById('basicMenuImportPaste').value = '';
+      document.getElementById('basicMenuImportOverwrite').checked = false;
+      document.getElementById('basicMenuImportSummary').textContent = '';
+      document.getElementById('basicMenuImportPreview').classList.add('hidden');
+      document.getElementById('basicMenuImportPreview').innerHTML = '';
+      document.getElementById('basicMenuImportResult').classList.add('hidden');
+      document.getElementById('executeBasicMenuImportBtn').disabled = true;
+      updateBasicMenuImportModeUi();
+      document.getElementById('basicMenuImportModal').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    }
+
+    function closeBasicMenuImportModal() {
+      document.getElementById('basicMenuImportModal').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+    }
+
+    function updateBasicMenuImportModeUi() {
+      const overwrite = document.getElementById('basicMenuImportOverwrite').checked;
+      const btn = document.getElementById('executeBasicMenuImportBtn');
+      btn.className = 'px-4 py-2.5 text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ' + (overwrite ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700');
+      btn.innerHTML = overwrite
+        ? '<i class="fas fa-exclamation-triangle mr-2"></i>覆蓋導入'
+        : '<i class="fas fa-file-import mr-2"></i>套用導入';
+    }
+
+    function handleBasicMenuOverwriteToggle(event) {
+      const checkbox = event.target;
+      if (checkbox.checked) {
+        const accepted = confirm('警告：覆蓋導入\n\n導入檔包含的組別將以導入內容整組取代（含排序）；導入檔未包含的既有選項會被刪除。導入檔沒有的組別不受影響。\n\n確定啟用覆蓋模式嗎？');
+        if (!accepted) checkbox.checked = false;
+      }
+      updateBasicMenuImportModeUi();
+      if (basicMenuImportMenus) previewBasicMenuImport();
+    }
+
+    async function readBasicMenuImportInput() {
+      const fileInput = document.getElementById('basicMenuImportFile');
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      if (file) {
+        if (typeof XLSX === 'undefined') throw new Error('Excel 解析組件未載入，請檢查網絡後重試；也可以使用粘貼導入');
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const workbook = (ext === 'csv' || ext === 'tsv')
+          ? XLSX.read(await file.text(), { type: 'string', cellDates: false })
+          : XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+        if (!workbook.SheetNames || !workbook.SheetNames.length) throw new Error('Excel 文件沒有可讀取的工作表');
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        document.getElementById('basicMenuImportFileInfo').innerHTML =
+          '<span class="text-emerald-700"><i class="fas fa-check-circle mr-1"></i>已讀取：</span>' + escapeHtml(file.name);
+        return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+      }
+      const paste = document.getElementById('basicMenuImportPaste').value;
+      if (!paste.trim()) throw new Error('請先選擇 Excel 文件或粘貼數據');
+      return paste.replace(/\r\n?/g, '\n').split('\n').map((line) => line.split('\t'));
+    }
+
+    function renderBasicMenuImportDiff(diff) {
+      const box = document.getElementById('basicMenuImportPreview');
+      const summary = document.getElementById('basicMenuImportSummary');
+      const totals = diff.totals || {};
+      summary.innerHTML = '<span class="text-emerald-700">新增 ' + Number(totals.add || 0) + '</span>' +
+        ' · <span class="text-gray-500">跳過（已存在）' + Number(totals.skip || 0) + '</span>' +
+        (diff.overwrite ? ' · <span class="text-red-600">刪除（覆蓋）' + Number(totals.remove || 0) + '</span>' : '') +
+        (totals.duplicateInFile ? ' · <span class="text-amber-700">檔內重複 ' + Number(totals.duplicateInFile) + '</span>' : '');
+      const detail = (list, cls) => list && list.length
+        ? list.map((v) => '<span class="inline-block px-2 py-0.5 mr-1 mb-1 rounded ' + cls + '">' + escapeHtml(v) + '</span>').join('')
+        : '<span class="text-gray-400">—</span>';
+      box.innerHTML = '<div class="overflow-x-auto"><table class="w-full divide-y divide-gray-200 text-sm">' +
+        '<thead class="bg-gray-50"><tr>' +
+        '<th class="px-3 py-2 text-left font-semibold text-gray-600 whitespace-nowrap">組別</th>' +
+        '<th class="px-3 py-2 text-left font-semibold text-gray-600">新增</th>' +
+        '<th class="px-3 py-2 text-left font-semibold text-gray-600">跳過（已存在）</th>' +
+        (diff.overwrite ? '<th class="px-3 py-2 text-left font-semibold text-red-600">刪除（覆蓋）</th>' : '') +
+        '</tr></thead><tbody class="divide-y divide-gray-200">' +
+        BASIC_MENU_GROUPS.filter((g) => diff.groups && diff.groups[g.key]).map((g) => {
+          const d = diff.groups[g.key];
+          return '<tr><td class="px-3 py-2 font-medium whitespace-nowrap">' + escapeHtml(g.label) +
+            '<div class="text-xs text-gray-400">現有 ' + Number(d.existingCount || 0) + ' · 導入 ' + Number(d.incomingCount || 0) + '</div></td>' +
+            '<td class="px-3 py-2">' + detail(d.add, 'bg-emerald-50 text-emerald-800') + '</td>' +
+            '<td class="px-3 py-2">' + detail(d.skip, 'bg-gray-100 text-gray-600') + '</td>' +
+            (diff.overwrite ? '<td class="px-3 py-2">' + detail(d.remove, 'bg-red-50 text-red-700') + '</td>' : '') +
+            '</tr>';
+        }).join('') +
+        '</tbody></table></div>';
+      box.classList.remove('hidden');
+    }
+
+    async function previewBasicMenuImport() {
+      try {
+        if (!basicMenuImportMenus) basicMenuImportMenus = parseBasicMenuTable(await readBasicMenuImportInput());
+        const overwrite = document.getElementById('basicMenuImportOverwrite').checked;
+        const data = await api('/api/menu-options/import-preview', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ menus: basicMenuImportMenus, overwrite })
+        });
+        basicMenuImportDiff = data.diff;
+        renderBasicMenuImportDiff(data.diff);
+        document.getElementById('executeBasicMenuImportBtn').disabled = false;
+      } catch (error) {
+        basicMenuImportMenus = null;
+        basicMenuImportDiff = null;
+        document.getElementById('executeBasicMenuImportBtn').disabled = true;
+        showToast(error.message, 'error');
+      }
+    }
+
+    async function executeBasicMenuImport() {
+      if (!basicMenuImportMenus) { showToast('請先對比預覽', 'error'); return; }
+      const overwrite = document.getElementById('basicMenuImportOverwrite').checked;
+      if (overwrite) {
+        const removeCount = basicMenuImportDiff && basicMenuImportDiff.totals ? Number(basicMenuImportDiff.totals.remove || 0) : 0;
+        if (!confirm('再次確認覆蓋導入：\n\n導入檔包含的組別將整組取代為導入內容，導入檔未包含的既有選項會被刪除（預覽顯示刪除 ' + removeCount + ' 項）。\n\n確定執行嗎？')) return;
+      }
+      const btn = document.getElementById('executeBasicMenuImportBtn');
+      btn.disabled = true;
+      try {
+        const data = await api('/api/menu-options/import', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ menus: basicMenuImportMenus, overwrite, confirmOverwrite: overwrite })
+        });
+        applyBasicMenuData(data);
+        const totals = (data.diff && data.diff.totals) || {};
+        const result = document.getElementById('basicMenuImportResult');
+        result.className = 'rounded-lg border p-4 text-sm border-emerald-200 bg-emerald-50 text-emerald-900';
+        result.textContent = '導入完成：新增 ' + Number(totals.add || 0) + ' 項、跳過 ' + Number(totals.skip || 0) + ' 項' +
+          (overwrite ? '、刪除 ' + Number(totals.remove || 0) + ' 項（覆蓋）' : '') + '。';
+        result.classList.remove('hidden');
+        renderBasicMenuImportDiff(data.diff);
+        showToast('基礎資料庫導入完成', 'success');
+      } catch (error) {
+        showToast(error.message, 'error');
+        btn.disabled = false;
+      }
+    }
+
+    // ── Batch J 需求 6：SuperAdmin 導出全部帳號（含明文密碼） ─────────
+    async function exportAllAccounts() {
+      await loadSuperAdminStatus();
+      if (!superAdminState.unlocked) {
+        showToast('導出全部數據需要先進入 SuperAdmin mode', 'error');
+        openSuperAdminModal();
+        return;
+      }
+      if (!confirm('警告：導出全部帳號數據\n\n導出 Excel 包含全部帳號的明文密碼（Tapnow / 即夢 / 微信 / QQ / 舊版密碼）。請妥善保管，不要外傳。\n\n確定導出嗎？')) return;
+      if (!confirm('再次確認：即將下載含明文密碼的完整帳號庫 Excel。')) return;
+      try {
+        if (typeof XLSX === 'undefined') throw new Error('Excel 組件未載入，請檢查網絡後重試');
+        const data = await api('/api/accounts/export');
+        const items = Array.isArray(data.items) ? data.items : [];
+        const headers = ['账号序号', '账号', '实名人', '账号类型', 'Tapnow密码', '即梦密码', '微信密码', 'QQ密码', '旧版密码', '公/私', '状态', '创建时间', '最後修改時間'];
+        const rows = [headers].concat(items.map((item) => [
+          item.accountSerial || '', item.account || '', item.realName || '', item.accountType || '',
+          item.tapnowPassword || '', item.jimengPassword || '', item.wechatPassword || '', item.qqPassword || '',
+          item.legacyPassword || '', item.ownership || '', item.status || '生效',
+          item.createdAt || '', item.updatedAt || ''
+        ]));
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = headers.map(() => ({ wch: 20 }));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '账号数据库');
+        const stamp = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(wb, 'SubsTracker_账号数据库_全部数据_' + stamp + '.xlsx', { compression: true });
+        const failedCount = items.filter((item) => Array.isArray(item.passwordDecryptFailed) && item.passwordDecryptFailed.length).length;
+        showToast('已導出 ' + items.length + ' 個帳號（含明文密碼）' + (failedCount ? '；其中 ' + failedCount + ' 個帳號有密碼解密失敗，該欄為空' : ''), failedCount ? 'warning' : 'success');
+      } catch (error) { showToast(error.message, 'error'); }
+    }
+    // ── Batch J 結束 ─────────────────────────────────────────────────
+
     // ── Batch B 基礎資料庫結束 ────────────────────────────────────────
 
     // ── Batch B：帳號類型全庫選項（combobox） ─────────────────────────
@@ -1404,6 +1710,13 @@
       } else {
         button.removeAttribute('title');
       }
+      // Batch I 需求 9：Admin 只讀——隱藏新增/導入/模板等寫入口，表格段讀取同一標記。
+      window.__accountDbReadOnly = !superAdminState.unlocked;
+      ['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', !superAdminState.unlocked);
+      });
+      if (window.__refreshAccountWriteUi) window.__refreshAccountWriteUi();
     }
 
     async function loadSuperAdminStatus() {
@@ -1521,27 +1834,37 @@
       } else {
         renderAccountTypeOptions(pageAccountTypes());
       }
+      const writable = !!superAdminState.unlocked;
+      const editableAttr = writable ? ' data-editable="1"' : '';
+      const editableClass = writable ? 'db-cell-editable ' : '';
       bodyEl.innerHTML = items.map((item) => {
         const serial = escapeHtml(item.accountSerial);
+        const accountStatus = item.status === '停用' ? '停用' : '生效';
+        const statusBadge = accountStatus === '停用'
+          ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-xs font-semibold">停用</span>'
+          : '<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">生效</span>';
         const encoded = encodeURIComponent(item.account);
         const legacyBadge = item.hasLegacyPassword
           ? '<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>'
           : '';
         return '<tr class="hover:bg-gray-50" data-account-key="' + encoded + '">' +
-          '<td data-col="select" data-label="选择" class="px-3 py-4 text-center"><input type="checkbox" class="account-row-select form-checkbox h-4 w-4 text-indigo-600 rounded" data-account="' + encoded + '"></td>' +
-          '<td data-col="accountSerial" data-editable="1" data-label="账号序号" class="db-cell-editable px-4 py-4 text-sm font-semibold text-gray-900 font-mono whitespace-nowrap">' + serial + '</td>' +
-          '<td data-col="ownership" data-editable="1" data-label="公/私" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.ownership || '') || '<span class="text-gray-400">—</span>') + '</td>' +
-          '<td data-col="account" data-editable="1" data-label="账号" class="db-cell-editable px-4 py-4 text-sm text-gray-700 break-all min-w-48">' + escapeHtml(item.account) + legacyBadge + '</td>' +
-          '<td data-col="realName" data-editable="1" data-label="实名人" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.realName) || '<span class="text-gray-400">—</span>') + '</td>' +
-          '<td data-col="accountType" data-editable="1" data-label="账号类型" class="db-cell-editable px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.accountType) || '<span class="text-gray-400">—</span>') + '</td>' +
+          '<td data-col="select" data-label="选择" class="px-3 py-4 text-center"><input type="checkbox" class="account-row-select form-checkbox h-4 w-4 text-indigo-600 rounded" data-account="' + encoded + '"' + (writable ? '' : ' disabled') + '></td>' +
+          '<td data-col="accountSerial"' + editableAttr + ' data-label="账号序号" class="' + editableClass + 'px-4 py-4 text-sm font-semibold text-gray-900 font-mono whitespace-nowrap">' + serial + '</td>' +
+          '<td data-col="ownership"' + editableAttr + ' data-label="公/私" title="' + (writable ? '点击选择公司 / 个人' : '') + '" class="' + editableClass + 'px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.ownership || '') || '<span class="text-gray-400">—</span>') + '</td>' +
+          '<td data-col="status"' + editableAttr + ' data-label="状态" title="' + (writable ? '点击选择生效 / 停用，双击直接切换' : '') + '" class="' + editableClass + 'px-4 py-4 text-sm whitespace-nowrap">' + statusBadge + '</td>' +
+          '<td data-col="account"' + editableAttr + ' data-label="账号" class="' + editableClass + 'px-4 py-4 text-sm text-gray-700 break-all min-w-48">' + escapeHtml(item.account) + legacyBadge + '</td>' +
+          '<td data-col="realName"' + editableAttr + ' data-label="实名人" class="' + editableClass + 'px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.realName) || '<span class="text-gray-400">—</span>') + '</td>' +
+          '<td data-col="accountType"' + editableAttr + ' data-label="账号类型" class="' + editableClass + 'px-4 py-4 text-sm text-gray-700 whitespace-nowrap">' + (escapeHtml(item.accountType) || '<span class="text-gray-400">—</span>') + '</td>' +
           '<td data-col="tapnow" data-label="Tapnow 密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="tapnow:' + encoded + '">' + passwordStatusCell(item, 'tapnow', 'Tapnow') + '</td>' +
           '<td data-col="jimeng" data-label="即梦密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="jimeng:' + encoded + '">' + passwordStatusCell(item, 'jimeng', '即梦') + '</td>' +
           '<td data-col="wechat" data-label="微信密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="wechat:' + encoded + '">' + passwordStatusCell(item, 'wechat', '微信') + '</td>' +
           '<td data-col="qq" data-label="QQ 密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="qq:' + encoded + '">' + passwordStatusCell(item, 'qq', 'QQ') + '</td>' +
           '<td data-col="updatedAt" data-label="最後修改時間" class="px-4 py-4 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatTime(item.updatedAt)) + '</td>' +
           '<td data-col="actions" data-label="操作" class="px-4 py-4 text-sm text-right whitespace-nowrap">' +
-            '<button class="edit-account text-indigo-600 hover:text-indigo-800 mr-4" data-account="' + encoded + '"><i class="fas fa-edit mr-1"></i>编辑</button>' +
-            '<button class="delete-account text-red-600 hover:text-red-800" data-account="' + encoded + '"><i class="fas fa-trash mr-1"></i>删除</button>' +
+            (writable
+              ? '<button class="edit-account text-indigo-600 hover:text-indigo-800 mr-4" data-account="' + encoded + '"><i class="fas fa-edit mr-1"></i>编辑</button>' +
+                '<button class="delete-account text-red-600 hover:text-red-800" data-account="' + encoded + '"><i class="fas fa-trash mr-1"></i>删除</button>'
+              : '<span class="text-gray-400"><i class="fas fa-lock mr-1"></i>只读</span>') +
           '</td></tr>';
       }).join('');
     }
@@ -1632,6 +1955,7 @@
     }
 
     function openCreateModal() {
+      if (!superAdminState.unlocked) { showToast('账号库为只读模式，请先进入 SuperAdmin mode', 'error'); return; }
       loadAccountTypeOptions();
       document.getElementById('modalTitle').textContent = '新增账号';
       document.getElementById('originalAccount').value = '';
@@ -1643,6 +1967,7 @@
       document.getElementById('account').value = '';
       document.getElementById('realName').value = '';
       document.getElementById('accountType').value = '';
+      document.getElementById('accountStatus').value = '生效';
       resetCredentialInputs();
       document.getElementById('modalError').classList.add('hidden');
       document.getElementById('accountModal').classList.remove('hidden');
@@ -1651,6 +1976,7 @@
     }
 
     async function openEditModal(accountKey) {
+      if (!superAdminState.unlocked) { showToast('账号库为只读模式，请先进入 SuperAdmin mode', 'error'); return; }
       loadAccountTypeOptions();
       try {
         const data = await api('/api/accounts/item?account=' + encodeURIComponent(accountKey));
@@ -1664,6 +1990,7 @@
         document.getElementById('account').value = item.account;
         document.getElementById('realName').value = item.realName || '';
         document.getElementById('accountType').value = item.accountType || '';
+        document.getElementById('accountStatus').value = item.status === '停用' ? '停用' : '生效';
         credentialDefs.forEach((def) => {
           const input = document.getElementById(def.inputId);
           const has = !!(item.credentialStatus && item.credentialStatus[def.type]);
@@ -1702,7 +2029,8 @@
         account: document.getElementById('account').value.trim(),
         realName: document.getElementById('realName').value.trim(),
         accountType: document.getElementById('accountType').value.trim(),
-        ownership: document.getElementById('accountOwnership').value
+        ownership: document.getElementById('accountOwnership').value,
+        status: document.getElementById('accountStatus').value
       };
       if (!originalAccount && autoSerialValue && payload.accountSerial === autoSerialValue) payload.autoSerial = true;
       const passwords = {};
@@ -1769,6 +2097,7 @@
     }
 
     async function removeAccount(accountKey) {
+      if (!superAdminState.unlocked) { showToast('账号库为只读模式，请先进入 SuperAdmin mode', 'error'); return; }
       if (!confirm('确定删除账号 “' + accountKey + '” 吗？\n仍被订阅引用的账号不能删除。')) return;
       try {
         await api('/api/accounts/item?account=' + encodeURIComponent(accountKey), { method: 'DELETE' });
@@ -1784,6 +2113,7 @@
     let accountImportSourceFilename = '';
 
     function openAccountImportModal() {
+      if (!superAdminState.unlocked) { showToast('账号库为只读模式，请先进入 SuperAdmin mode', 'error'); return; }
       document.getElementById('accountImportModal').classList.remove('hidden');
       document.body.classList.add('overflow-hidden');
       loadAccountBackups();
@@ -1971,6 +2301,7 @@
         realName: ['实名人', '实名认证人', 'realname'],
         accountType: ['账号类型', '账户类型', 'accounttype'],
         ownership: ['公/私', '公私', 'ownership'],
+        status: ['状态', '狀態', 'status'],
         tapnowPassword: ['Tapnow密码', 'tapnow密码', 'tapnowpassword'],
         jimengPassword: ['即梦密码', 'jimeng密码', 'jimengpassword'],
         wechatPassword: ['微信密码', 'wechat密码', 'wechatpassword'],
@@ -2006,6 +2337,8 @@
           const accountType = String(item.cells[mapping.accountType] == null ? '' : item.cells[mapping.accountType]).trim();
           const ownershipRaw = String(item.cells[mapping.ownership] == null ? '' : item.cells[mapping.ownership]).trim();
           const ownership = ['公司', '个人'].includes(ownershipRaw) ? ownershipRaw : '';
+          const statusRaw = String(item.cells[mapping.status] == null ? '' : item.cells[mapping.status]).trim();
+          const status = ['生效', '停用'].includes(statusRaw) ? statusRaw : '';
           const tapnowPassword = String(item.cells[mapping.tapnowPassword] == null ? '' : item.cells[mapping.tapnowPassword]);
           const jimengPassword = String(item.cells[mapping.jimengPassword] == null ? '' : item.cells[mapping.jimengPassword]);
           const wechatPassword = String(item.cells[mapping.wechatPassword] == null ? '' : item.cells[mapping.wechatPassword]);
@@ -2014,7 +2347,7 @@
           const errors = [];
           if (!serial) errors.push('账号序号不能为空');
           if (!account) errors.push('账号不能为空');
-          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownership, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword }, errors };
+          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownership, status, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword }, errors };
         });
 
       // 文件内部重复也在前端先拦截；全覆盖后端还会再次验证。
@@ -2047,6 +2380,7 @@
           `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.realName || '') || '—'}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.accountType || '') || '—'}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.ownership || '') || '—'}</td>` +
+          `<td class="px-3 py-2 whitespace-nowrap">${escapeHtml(item.data.status || '') || '—'}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.tapnowPassword ? '已填写' : blankPasswordLabel}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.jimengPassword ? '已填写' : blankPasswordLabel}</td>` +
           `<td class="px-3 py-2 whitespace-nowrap">${item.data.wechatPassword ? '已填写' : blankPasswordLabel}</td>` +
@@ -2177,6 +2511,18 @@
       if (event.key === 'Enter') { event.preventDefault(); addBasicMenuOption(); }
     });
     document.getElementById('basicMenuResetBtn').addEventListener('click', resetBasicMenuGroup);
+    document.getElementById('basicMenuTemplateBtn').addEventListener('click', downloadBasicMenuTemplate);
+    document.getElementById('basicMenuExportBtn').addEventListener('click', exportBasicMenu);
+    document.getElementById('basicMenuImportBtn').addEventListener('click', openBasicMenuImportModal);
+    document.getElementById('closeBasicMenuImportModal').addEventListener('click', closeBasicMenuImportModal);
+    document.getElementById('cancelBasicMenuImportBtn').addEventListener('click', closeBasicMenuImportModal);
+    document.getElementById('basicMenuImportModal').addEventListener('click', (e) => { if (e.target.id === 'basicMenuImportModal') closeBasicMenuImportModal(); });
+    document.getElementById('basicMenuImportOverwrite').addEventListener('change', handleBasicMenuOverwriteToggle);
+    document.getElementById('basicMenuImportPreviewBtn').addEventListener('click', () => { basicMenuImportMenus = null; previewBasicMenuImport(); });
+    document.getElementById('executeBasicMenuImportBtn').addEventListener('click', executeBasicMenuImport);
+    document.getElementById('basicMenuImportFile').addEventListener('change', () => { basicMenuImportMenus = null; previewBasicMenuImport(); });
+    document.getElementById('basicMenuImportPaste').addEventListener('input', () => { basicMenuImportMenus = null; });
+    document.getElementById('exportAccountsBtn').addEventListener('click', exportAllAccounts);
     document.getElementById('basicClearHeaderFiltersBtn').addEventListener('click', clearAllBasicHeaderFilters);
     document.addEventListener('DOMContentLoaded', initBasicTableHeaders);
     document.getElementById('basicMenuBody').addEventListener('click', (event) => {
@@ -2264,6 +2610,7 @@
     {id:'select',label:'选择',editable:false,sortable:false,width:58},
     {id:'accountSerial',label:'账号序号',editable:true,sortable:true,width:135},
     {id:'ownership',label:'公/私',editable:true,sortable:true,width:100},
+    {id:'status',label:'状态',editable:true,sortable:true,width:100},
     {id:'account',label:'账号',editable:true,sortable:true,width:210},
     {id:'realName',label:'实名人',editable:true,sortable:true,width:120},
     {id:'accountType',label:'账号类型',editable:true,sortable:true,width:130},
@@ -2281,8 +2628,13 @@
   let activeSortCol='';
   let activeEditor=null;
   let cellAnchor=null, cellRange=null, selecting=false;
+  // Batch I：公/私、狀態為點擊選單欄（不開文字編輯器）；Admin 只讀時全部寫入口停用。
+  const CHOICE_COLS={ownership:['公司','个人'],status:['生效','停用']};
+  function isReadOnly(){return window.__accountDbReadOnly!==false;}
+  function closeChoiceMenu(){document.getElementById('dbChoiceMenu')?.remove();}
+  function openChoiceMenu(td){const col=td?.dataset?.col;if(isReadOnly()||!CHOICE_COLS[col])return;closeChoiceMenu();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),current=String(effectiveValue(key,col)||'');const menu=document.createElement('div');menu.id='dbChoiceMenu';menu.className='db-table-sort-menu';menu.dataset.accountKey=key;menu.dataset.col=col;menu.style.width='160px';menu.innerHTML=CHOICE_COLS[col].map(v=>`<button type="button" data-choice-value="${v}" class="${v===current?'font-semibold text-indigo-700':''}">${v}</button>`).join('');document.body.appendChild(menu);const rect=td.getBoundingClientRect();menu.style.left=Math.min(window.innerWidth-180,Math.max(8,rect.left))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-120,rect.bottom+4))+'px';}
   function defaultLayout(){return {order:['select',...DATA_IDS,'actions'],widths:Object.fromEntries(COLS.map(c=>[c.id,c.width])),sort:{column:'updatedAt',direction:'desc'}};}
-  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id)){if(id==='ownership'){const i=dataOrder.indexOf('accountSerial');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else dataOrder.push(id);}});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'updatedAt';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'desc';return {order,widths,sort:{column:c,direction:dir}};}
+  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id)){if(id==='ownership'){const i=dataOrder.indexOf('accountSerial');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else if(id==='status'){const i=dataOrder.indexOf('ownership');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else dataOrder.push(id);}});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'updatedAt';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'desc';return {order,widths,sort:{column:c,direction:dir}};}
   function loadLayout(){try{return normalizeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY)||'null'));}catch(_){return defaultLayout();}}
   let layout=loadLayout();
   function saveLayout(){localStorage.setItem(LAYOUT_KEY,JSON.stringify(layout));}
@@ -2294,11 +2646,11 @@
   function itemFor(key){return (databaseCurrentItems||[]).find(x=>String(x.account)===String(key))||null;}
   function baseValue(item,col){if(!item)return ''; if(col==='updatedAt')return formatTime(item.updatedAt); if(['tapnow','jimeng','wechat','qq'].includes(col))return item.credentialStatus?.[col]?'已设置':'未设置'; return item[col]??'';}
   function effectiveValue(key,col){return edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)?edits[key][col]:baseValue(itemFor(key),col);}
-  function stageValue(key,col,value){const item=itemFor(key);if(!item||!DEF[col]?.editable)return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
-  function updateActionState(){const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=!has;if(cancel)cancel.disabled=!has;if(del)del.disabled=selectedAccounts.size===0;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
+  function stageValue(key,col,value){if(isReadOnly())return;const item=itemFor(key);if(!item||!DEF[col]?.editable)return;if(CHOICE_COLS[col]&&!CHOICE_COLS[col].includes(String(value??'').trim()))return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
+  function updateActionState(){const ro=isReadOnly();const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=ro||!has;if(cancel)cancel.disabled=ro||!has;if(del)del.disabled=ro||selectedAccounts.size===0;[save,cancel,del].forEach(b=>{if(b)b.classList.toggle('opacity-50',!!b.disabled);});const clearSel=document.getElementById('clearAccountSelection');if(clearSel)clearSel.disabled=ro;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){all.disabled=ro;const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
   function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=window.innerWidth>768;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`[data-col="${id}"]`).forEach(el=>{el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
   function ensureHeaders(){document.querySelectorAll('#accountsTable thead th[data-col]').forEach(th=>{const col=th.dataset.col,def=DEF[col];if(!def)return;if(th.dataset.enhanced!=='1'){th.dataset.enhanced='1';th.draggable=DATA_IDS.includes(col);const label=document.createElement('span');label.className='db-header-label';label.textContent=def.label;th.textContent='';th.appendChild(label);if(def.sortable){th.title='双击自动排序；点击右侧箭头设置排序与筛选';const btn=document.createElement('button');btn.type='button';btn.className='db-sort-btn';btn.dataset.col=col;btn.title='设置排序与筛选';btn.setAttribute('aria-label',def.label+' 排序与筛选设置');btn.innerHTML='<i class="fas fa-caret-down"></i>';th.appendChild(btn);}const grip=document.createElement('span');grip.className='db-resize-grip';grip.dataset.col=col;th.appendChild(grip);}const active=layout.sort?.column===col&&layout.sort.direction!=='none';const filtered=hasAccountHeaderFilter(col);th.classList.toggle('db-header-filtered',filtered);const btn=th.querySelector('.db-sort-btn');if(btn){btn.classList.toggle('active',!!active);btn.classList.toggle('filtered',filtered);btn.title=filtered?'设置排序与筛选（当前列已筛选）':'设置排序与筛选';btn.innerHTML=active?(layout.sort.direction==='asc'?'<i class="fas fa-sort-up"></i>':'<i class="fas fa-sort-down"></i>'):'<i class="fas fa-caret-down"></i>';}});}
-  function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.add('db-cell-editable');td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
+  function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.toggle('db-cell-editable',!isReadOnly());td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else if(col==='status'){const v=value==='停用'?'停用':'生效';td.innerHTML='<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold '+(v==='停用'?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-700')+'">'+v+'</span>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
   function enhance(){ensureHeaders();applyLayout();enhanceRows();}
   // Batch D：表頭下拉 = 升序/降序/清除排序 + 後端 facets 篩選（選擇/操作欄無此按鈕）。
   async function openSortMenu(btn){
@@ -2401,10 +2753,10 @@
   function closeSortMenu(){document.getElementById('dbTableSortMenu')?.remove();activeSortCol='';}
   function setSort(col,dir){layout.sort={column:col,direction:dir};saveLayout();state.sortKey=dir==='none'?'updatedAt':col;state.sortDir=dir==='none'?'desc':dir;state.page=1;loadAccounts();}
   function startResize(e){e.preventDefault();e.stopPropagation();const grip=e.target.closest('.db-resize-grip');const col=grip?.dataset.col;if(!col)return;const startX=e.clientX,start=Number(layout.widths[col]||DEF[col].width);function move(ev){layout.widths[col]=Math.max(col==='select'?44:70,Math.min(700,start+ev.clientX-startX));applyLayout();}function up(){document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);saveLayout();}document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);}
-  function beginEdit(td){if(!td||td.querySelector('.db-cell-editor')||!DEF[td.dataset.col]?.editable)return;commitEditor();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),col=td.dataset.col;const input=document.createElement('input');input.type='text';input.className='db-cell-editor';input.value=String(effectiveValue(key,col)||'');td.textContent='';td.appendChild(input);activeEditor={td,input,key,col,initial:input.value};input.focus();input.select();}
+  function beginEdit(td){if(isReadOnly()||!td||td.querySelector('.db-cell-editor')||!DEF[td.dataset.col]?.editable||CHOICE_COLS[td.dataset.col])return;commitEditor();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),col=td.dataset.col;const input=document.createElement('input');input.type='text';input.className='db-cell-editor';input.value=String(effectiveValue(key,col)||'');td.textContent='';td.appendChild(input);activeEditor={td,input,key,col,initial:input.value};input.focus();input.select();}
   function commitEditor(){if(!activeEditor)return true;const {td,input,key,col,initial}=activeEditor;activeEditor=null;const val=input.value.trim();stageValue(key,col,val);td.textContent=val||'—';return true;}
   function cancelEditor(){if(!activeEditor)return;const {td,key,col}=activeEditor;activeEditor=null;const val=effectiveValue(key,col);td.textContent=val===''?'—':String(val);}
-  async function saveAllEdits(){commitEditor();const keys=Object.keys(edits);if(!keys.length)return;const btn=document.getElementById('saveDatabaseTableEditsBtn');const old=btn?.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>保存中...';}let ok=0,fail=0;const msgs=[];for(const key of keys){let item=itemFor(key);try{if(!item){const fetched=await api('/api/accounts/item?account='+encodeURIComponent(key));item=fetched.account||null;}if(!item)throw new Error('账号记录不存在');const row=edits[key]||{};const payload={accountSerial:Object.prototype.hasOwnProperty.call(row,'accountSerial')?row.accountSerial:item.accountSerial,account:Object.prototype.hasOwnProperty.call(row,'account')?row.account:item.account,realName:Object.prototype.hasOwnProperty.call(row,'realName')?row.realName:item.realName,accountType:Object.prototype.hasOwnProperty.call(row,'accountType')?row.accountType:item.accountType,ownership:Object.prototype.hasOwnProperty.call(row,'ownership')?row.ownership:(item.ownership||'')};const data=await api('/api/accounts/item?account='+encodeURIComponent(key),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(data.success===false)throw new Error(data.message||'保存失败');delete edits[key];ok++;}catch(err){fail++;msgs.push(`${key}：${err.message||'保存失败'}`);}}saveEdits();if(btn)btn.innerHTML=old;if(ok)showToast(`已保存 ${ok} 条账号资料${fail?`，${fail} 条失败`:''}`,fail?'error':'success');else if(fail)showToast('保存失败：'+msgs.slice(0,2).join('；'),'error');await loadAccounts();if(window.__refreshAccountTypeOptions)await window.__refreshAccountTypeOptions();}
+  async function saveAllEdits(){if(isReadOnly()){showToast('账号库为只读模式，请先进入 SuperAdmin mode','error');return;}commitEditor();const keys=Object.keys(edits);if(!keys.length)return;const btn=document.getElementById('saveDatabaseTableEditsBtn');const old=btn?.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>保存中...';}let ok=0,fail=0;const msgs=[];for(const key of keys){let item=itemFor(key);try{if(!item){const fetched=await api('/api/accounts/item?account='+encodeURIComponent(key));item=fetched.account||null;}if(!item)throw new Error('账号记录不存在');const row=edits[key]||{};const payload={accountSerial:Object.prototype.hasOwnProperty.call(row,'accountSerial')?row.accountSerial:item.accountSerial,account:Object.prototype.hasOwnProperty.call(row,'account')?row.account:item.account,realName:Object.prototype.hasOwnProperty.call(row,'realName')?row.realName:item.realName,accountType:Object.prototype.hasOwnProperty.call(row,'accountType')?row.accountType:item.accountType,ownership:Object.prototype.hasOwnProperty.call(row,'ownership')?row.ownership:(item.ownership||''),status:Object.prototype.hasOwnProperty.call(row,'status')?row.status:(item.status||'生效')};const data=await api('/api/accounts/item?account='+encodeURIComponent(key),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(data.success===false)throw new Error(data.message||'保存失败');delete edits[key];ok++;}catch(err){fail++;msgs.push(`${key}：${err.message||'保存失败'}`);}}saveEdits();if(btn)btn.innerHTML=old;if(ok)showToast(`已保存 ${ok} 条账号资料${fail?`，${fail} 条失败`:''}`,fail?'error':'success');else if(fail)showToast('保存失败：'+msgs.slice(0,2).join('；'),'error');await loadAccounts();if(window.__refreshAccountTypeOptions)await window.__refreshAccountTypeOptions();}
   function cancelAllEdits(){cancelEditor();edits={};saveEdits();cellRange=null;cellAnchor=null;loadAccounts();showToast('已还原编辑前内容，并清除所有暂存修改','info');}
   function cellCoords(td){const tr=td.closest('tr[data-account-key]');const rows=[...document.querySelectorAll('#accountsBody tr[data-account-key]')];const editable=layout.order.filter(id=>DEF[id]?.editable);return {r:rows.indexOf(tr),c:editable.indexOf(td.dataset.col),rows,editable};}
   function selectRange(td,extend){const x=cellCoords(td);if(x.r<0||x.c<0)return;if(!extend||!cellAnchor)cellAnchor={r:x.r,c:x.c};cellRange={r1:Math.min(cellAnchor.r,x.r),r2:Math.max(cellAnchor.r,x.r),c1:Math.min(cellAnchor.c,x.c),c2:Math.max(cellAnchor.c,x.c)};applyCellSelection();}
@@ -2424,7 +2776,7 @@
   function applyTemplate(id){if(!id){document.getElementById('deleteDatabaseTableTemplateBtn').disabled=true;return;}const item=loadTemplates().find(x=>x.id===id);if(!item)return;layout=normalizeLayout(item.layout);saveLayout();state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;state.page=1;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=false;loadAccounts();}
   function deleteTemplate(){const sel=document.getElementById('databaseTableTemplateSelect'),id=sel?.value;if(!id)return;const list=loadTemplates(),item=list.find(x=>x.id===id);if(!item)return;if(!confirm(`确定删除显示模板“${item.name}”吗？`))return;saveTemplates(list.filter(x=>x.id!==id));refreshTemplates();showToast('显示模板已删除','success');}
   function resetLayout(){layout=defaultLayout();saveLayout();state.sortKey='updatedAt';state.sortDir='desc';state.page=1;loadAccounts();showToast('已恢复 Database 默认 Layout','success');}
-  async function bulkDelete(){const keys=[...selectedAccounts];if(!keys.length)return;if(!confirm(`第一次确认：即将批量删除 ${keys.length} 条账号记录。
+  async function bulkDelete(){if(isReadOnly()){showToast('账号库为只读模式，请先进入 SuperAdmin mode','error');return;}const keys=[...selectedAccounts];if(!keys.length)return;if(!confirm(`第一次确认：即将批量删除 ${keys.length} 条账号记录。
 仍被订阅引用的账号会自动拒绝删除。是否继续？`))return;if(!confirm(`第二次确认：确定永久删除所选 ${keys.length} 条账号？
 系统会一次处理全部选中项，不会在中途停止。`))return;const btn=document.getElementById('bulkDeleteAccountsBtn'),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>删除中 0/'+keys.length+'...';try{const data=await api('/api/accounts/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accounts:keys})});const results=Array.isArray(data.results)?data.results:[];const failed=[];for(const item of results){const key=String(item.account||'');if(item.success){selectedAccounts.delete(key);}else{failed.push(`${key||'(未知账号)'}：${item.message||'删除失败'}`);}}const ok=Number(data.deleted??results.filter(x=>x.success).length)||0;const fail=Number(data.failed??failed.length)||0;btn.innerHTML='<i class="fas fa-check mr-1"></i>已处理 '+(ok+fail)+'/'+keys.length;showToast(`批量删除完成：成功 ${ok} 条，失败 ${fail} 条`,fail?'error':'success');if(failed.length){console.warn('[Database批量删除失败明细]',failed);const preview=failed.slice(0,8).join('\n');alert(`批量删除已处理全部 ${keys.length} 条。
 
@@ -2434,17 +2786,17 @@
 失败原因：
 ${preview}${failed.length>8?`
 ……另有 ${failed.length-8} 条，请查看浏览器 Console`:''}`);}}catch(err){showToast('批量删除失败：'+(err.message||'请求异常'),'error');}finally{btn.innerHTML=old;await loadAccounts();updateActionState();}}
-  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={accountSerial:'账号序号',ownership:'公/私',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
+  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={accountSerial:'账号序号',ownership:'公/私',status:'状态',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
 
-  document.addEventListener('click',e=>{const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const filterChoice=e.target.closest('#dbTableSortMenu button[data-filter-action]');if(filterChoice){return handleAccountFilterAction(filterChoice.dataset.filterAction);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);updateActionState();}});
+  document.addEventListener('click',e=>{const choiceBtn=e.target.closest('#dbChoiceMenu button[data-choice-value]');if(choiceBtn){const menu=document.getElementById('dbChoiceMenu');stageValue(menu?.dataset.accountKey||'',menu?.dataset.col||'',choiceBtn.dataset.choiceValue);closeChoiceMenu();return;}if(!e.target.closest('#dbChoiceMenu'))closeChoiceMenu();const choiceTd=e.target.closest('#accountsBody td[data-editable="1"]');if(choiceTd&&CHOICE_COLS[choiceTd.dataset.col]&&!isReadOnly()){openChoiceMenu(choiceTd);}const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const filterChoice=e.target.closest('#dbTableSortMenu button[data-filter-action]');if(filterChoice){return handleAccountFilterAction(filterChoice.dataset.filterAction);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);updateActionState();}});
   document.addEventListener('change',e=>{if(e.target.id==='databaseTableTemplateSelect')applyTemplate(e.target.value);if(e.target.id==='selectAllAccountsPage'){(databaseCurrentItems||[]).forEach(item=>{if(e.target.checked)selectedAccounts.add(String(item.account));else selectedAccounts.delete(String(item.account));});enhanceRows();}});
-  document.addEventListener('dblclick',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(th&&!e.target.closest('.db-sort-btn,.db-resize-grip')){const col=th.dataset.col;if(DEF[col]?.sortable){e.preventDefault();const next=layout.sort?.column===col&&layout.sort.direction==='asc'?'desc':'asc';setSort(col,next);return;}}const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td){e.preventDefault();beginEdit(td);}});
+  document.addEventListener('dblclick',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(th&&!e.target.closest('.db-sort-btn,.db-resize-grip')){const col=th.dataset.col;if(DEF[col]?.sortable){e.preventDefault();const next=layout.sort?.column===col&&layout.sort.direction==='asc'?'desc':'asc';setSort(col,next);return;}}const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td){e.preventDefault();if(isReadOnly())return;if(td.dataset.col==='status'){closeChoiceMenu();const key=decodeKey(td.closest('tr[data-account-key]'));stageValue(key,'status',effectiveValue(key,'status')==='停用'?'生效':'停用');return;}if(CHOICE_COLS[td.dataset.col]){openChoiceMenu(td);return;}beginEdit(td);}});
   document.addEventListener('keydown',e=>{if(activeEditor){if(e.key==='Escape'){e.preventDefault();cancelEditor();}else if(e.key==='Enter'){e.preventDefault();commitEditor();}}});
   document.addEventListener('focusout',e=>{if(activeEditor&&e.target===activeEditor.input)setTimeout(()=>{if(activeEditor&&document.activeElement!==activeEditor.input)commitEditor();},0);});
   document.addEventListener('mousedown',e=>{const grip=e.target.closest('#accountsTable .db-resize-grip');if(grip)return startResize(e);const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td&&!e.target.closest('.db-cell-editor')){if(activeEditor&&activeEditor.td!==td)commitEditor();selectRange(td,e.shiftKey);selecting=true;}});
   document.addEventListener('mouseover',e=>{if(!selecting||!(e.buttons&1))return;const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td)selectRange(td,true);});document.addEventListener('mouseup',()=>selecting=false);
   document.addEventListener('copy',e=>{const tag=document.activeElement?.tagName||'';if(['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=clipboardText();if(!t)return;e.preventDefault();e.clipboardData?.setData('text/plain',t);showToast('已复制所选 Database 单格','success');});
-  document.addEventListener('paste',e=>{const tag=document.activeElement?.tagName||'';if(['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=e.clipboardData?.getData('text/plain');if(t==null)return;e.preventDefault();pasteMatrix(parseMatrix(t));});
+  document.addEventListener('paste',e=>{const tag=document.activeElement?.tagName||'';if(isReadOnly()||['INPUT','TEXTAREA','SELECT'].includes(tag)||activeEditor||!cellRange)return;const t=e.clipboardData?.getData('text/plain');if(t==null)return;e.preventDefault();pasteMatrix(parseMatrix(t));});
   document.addEventListener('dragstart',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(!th||e.target.closest('.db-resize-grip,.db-sort-btn'))return;const col=th.dataset.col;if(!DATA_IDS.includes(col)){e.preventDefault();return;}dragCol=col;th.classList.add('db-dragging');e.dataTransfer.effectAllowed='move';});
   document.addEventListener('dragover',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(dragCol&&th&&DATA_IDS.includes(th.dataset.col))e.preventDefault();});
   document.addEventListener('drop',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(!dragCol||!th||!DATA_IDS.includes(th.dataset.col))return;e.preventDefault();const target=th.dataset.col;if(target!==dragCol){const dataOrder=layout.order.filter(x=>DATA_IDS.includes(x)&&x!==dragCol);let idx=dataOrder.indexOf(target);const rect=th.getBoundingClientRect();if(e.clientX>rect.left+rect.width/2)idx+=1;dataOrder.splice(Math.max(0,idx),0,dragCol);layout.order=['select',...dataOrder,'actions'];saveLayout();applyLayout();ensureHeaders();}dragCol='';});
@@ -2454,6 +2806,7 @@ ${preview}${failed.length>8?`
   state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;
   let accountsTableInitialized=false;
   window.__refreshAccountHeaderMarkers=ensureHeaders;
+  window.__refreshAccountWriteUi=function(){closeChoiceMenu();updateActionState();enhanceRows();};
   window.__initDatabaseAccountsTable=function(){if(accountsTableInitialized)return;accountsTableInitialized=true;refreshTemplates();syncTemplatesWithServer();updateActionState();setTimeout(enhance,100);};
 })();
 </script>

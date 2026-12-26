@@ -33,12 +33,22 @@ function normalizeText(value) { return String(value || '').trim(); }
 /** 公/私（ownership）值域：'公司' / '个人' / ''（未分類）。 */
 export const ACCOUNT_OWNERSHIPS = ['公司', '个人'];
 
-/** 僅依序號前綴推斷公/私：^公司\d+號$ → 公司、^个人\d+號$ → 个人，其餘未分類。 */
+/** 依序號「含有」推斷公/私（Batch I 需求 7）：含「公司」→ 公司、含「个人」→ 个人，其餘未分類。 */
 export function inferOwnership(serial) {
   const value = normalizeSerial(serial);
-  if (/^公司\d+號$/.test(value)) return '公司';
-  if (/^个人\d+號$/.test(value)) return '个人';
+  if (value.includes('公司')) return '公司';
+  if (value.includes('个人')) return '个人';
   return '';
+}
+
+/** 帳號狀態值域（Batch I 需求 8）：'生效' / '停用'，預設生效。 */
+export const ACCOUNT_STATUSES = ['生效', '停用'];
+
+/** 正規化狀態：合法值原樣保留，否則回 fallback（預設生效，舊資料/舊備份相容）。 */
+export function normalizeAccountStatus(value, fallback = '生效') {
+  const status = normalizeText(value);
+  if (ACCOUNT_STATUSES.includes(status)) return status;
+  return ACCOUNT_STATUSES.includes(fallback) ? fallback : '生效';
 }
 
 /** 正規化 ownership：合法值原樣保留，否則依序號前綴推斷（舊資料/舊備份相容）。 */
@@ -158,6 +168,7 @@ function mapBaseRow(row) {
     realName: String(row.real_name || ''),
     accountType: String(row.account_type || ''),
     ownership: normalizeOwnership(row.ownership, row.account_serial),
+    status: normalizeAccountStatus(row.status),
     legacyPasswordEncrypted: String(row.password_encrypted || ''),
     sourceSubscriptionId: row.source_subscription_id ? String(row.source_subscription_id) : '',
     createdAt: row.created_at ? String(row.created_at) : '',
@@ -223,6 +234,7 @@ function buildHistoryStatement(db, action, row, metadata = {}) {
   const realName = normalizeText(row?.realName || row?.real_name);
   const accountType = normalizeText(row?.accountType || row?.account_type);
   const ownership = normalizeOwnership(row?.ownership, accountSerial);
+  const accountStatus = normalizeAccountStatus(row?.status);
   const status = row?.credentialStatus || credentialStatusFromMap(row?.credentialsEncrypted || {
     legacy: row?.passwordEncrypted || row?.password_encrypted || ''
   });
@@ -231,6 +243,7 @@ function buildHistoryStatement(db, action, row, metadata = {}) {
     realName,
     accountType,
     ownership,
+    status: accountStatus,
     credentialStatus: status
   };
   return db.prepare(`
@@ -255,7 +268,7 @@ export async function getBySerial(env, serial) {
   if (!value) return null;
   try {
     const row = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, status, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts
       WHERE account_serial = ?
@@ -277,7 +290,7 @@ export async function getByAccount(env, account) {
   if (!value) return null;
   try {
     const row = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, status, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts WHERE account = ?
     `).bind(value).first();
@@ -294,7 +307,7 @@ export async function listOptions(env) {
   try {
     await ensureD1Schema(env);
     const result = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.updated_at,
+      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.status, a.updated_at,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='wechat' AND c.password_encrypted<>'') AS has_wechat,
@@ -318,6 +331,7 @@ export async function listOptions(env) {
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
         ownership: normalizeOwnership(row.ownership, row.account_serial),
+        status: normalizeAccountStatus(row.status),
         credentialStatus,
         hasPassword: anyCredential(credentialStatus),
         updatedAt: row.updated_at ? String(row.updated_at) : ''
@@ -372,7 +386,7 @@ export async function listAccountTypes(env) {
  * 每欄最多 50 值、全部欄位合計最多 80 值（另加 q 的 5 個與分頁 2 個 bind 仍 < 100）。
  */
 export const ACCOUNT_FILTER_FIELDS = [
-  'accountSerial', 'ownership', 'account', 'realName', 'accountType',
+  'accountSerial', 'ownership', 'status', 'account', 'realName', 'accountType',
   'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt'
 ];
 export const ACCOUNT_CREDENTIAL_FILTER_VALUES = ['已設置', '未設置'];
@@ -384,6 +398,7 @@ export const ACCOUNT_FACET_MAX_VALUES = 1000;
 const ACCOUNT_TEXT_FILTER_COLUMNS = {
   accountSerial: 'a.account_serial',
   ownership: 'a.ownership',
+  status: 'a.status',
   account: 'a.account',
   realName: 'a.real_name',
   accountType: 'a.account_type'
@@ -461,8 +476,8 @@ function buildAccountWhere(options = {}, excludeField = '') {
   const binds = [];
   const q = String(options.q || '').trim();
   if (q) {
-    conditions.push('(a.account_serial LIKE ? OR a.account LIKE ? OR a.real_name LIKE ? OR a.account_type LIKE ? OR a.ownership LIKE ?)');
-    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    conditions.push('(a.account_serial LIKE ? OR a.account LIKE ? OR a.real_name LIKE ? OR a.account_type LIKE ? OR a.ownership LIKE ? OR a.status LIKE ?)');
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
   const filters = normalizeAccountFilters(options.filters, excludeField);
   for (const [field, values] of filters) {
@@ -585,6 +600,7 @@ export async function listPaged(env, options = {}) {
     realName: 'a.real_name',
     accountType: 'a.account_type',
     ownership: 'a.ownership',
+    status: 'a.status',
     tapnow: 'has_tapnow',
     jimeng: 'has_jimeng',
     wechat: 'has_wechat',
@@ -606,7 +622,7 @@ export async function listPaged(env, options = {}) {
   const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
   const offset = (safePage - 1) * pageSize;
   const sql = `
-    SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.source_subscription_id,
+    SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.status, a.source_subscription_id,
            a.created_at, a.updated_at,
       EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
       EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
@@ -634,6 +650,7 @@ export async function listPaged(env, options = {}) {
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
         ownership: normalizeOwnership(row.ownership, row.account_serial),
+        status: normalizeAccountStatus(row.status),
         credentialStatus,
         hasPassword: anyCredential(credentialStatus),
         hasLegacyPassword: credentialStatus.legacy,
@@ -731,6 +748,10 @@ export async function upsert(env, data, options = {}) {
   const ownership = data.ownership !== undefined
     ? normalizeOwnership(data.ownership, accountSerial)
     : (existing?.ownership || inferOwnership(accountSerial));
+  // 狀態：明確提供優先；未提供保留既有，新建預設生效（訂閱同步不覆蓋停用狀態）。
+  const accountStatus = data.status !== undefined
+    ? normalizeAccountStatus(data.status, existing?.status || '生效')
+    : (existing?.status || '生效');
   const sourceSubscriptionId = String(data.sourceSubscriptionId || existing?.sourceSubscriptionId || '');
   const credentialUpdates = { ...(data.credentialsEncrypted || {}) };
   if (data.legacyPasswordEncrypted !== undefined) credentialUpdates.legacy = String(data.legacyPasswordEncrypted || '');
@@ -742,8 +763,8 @@ export async function upsert(env, data, options = {}) {
   try {
     await db.prepare(`
       INSERT INTO accounts (
-        account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account) DO UPDATE SET
         account_serial=excluded.account_serial,
         password_encrypted=excluded.password_encrypted,
@@ -751,20 +772,21 @@ export async function upsert(env, data, options = {}) {
         updated_at=excluded.updated_at,
         real_name=excluded.real_name,
         account_type=excluded.account_type,
-        ownership=excluded.ownership
-    `).bind(account, accountSerial, credentialsEncrypted.legacy || '', sourceSubscriptionId || null, createdAt, now, realName, accountType, ownership).run();
+        ownership=excluded.ownership,
+        status=excluded.status
+    `).bind(account, accountSerial, credentialsEncrypted.legacy || '', sourceSubscriptionId || null, createdAt, now, realName, accountType, ownership, accountStatus).run();
     await bumpSerialCounter(env, ownership, accountSerial);
 
     await db.batch([
       ...credentialStatements(db, account, credentialsEncrypted, createdAt, now),
       buildHistoryStatement(db, options.action || (existing ? 'sync' : 'create'), {
-        accountSerial, account, realName, accountType, ownership, credentialsEncrypted, credentialStatus: status
+        accountSerial, account, realName, accountType, ownership, status: accountStatus, credentialsEncrypted, credentialStatus: status
       }, options.metadata || {})
     ]);
 
     return {
       success: true,
-      account: { accountSerial, account, realName, accountType, ownership, credentialStatus: status, hasPassword: anyCredential(status), createdAt, updatedAt: now }
+      account: { accountSerial, account, realName, accountType, ownership, status: accountStatus, credentialStatus: status, hasPassword: anyCredential(status), createdAt, updatedAt: now }
     };
   } catch (error) {
     console.error('[accounts] 保存账号失败:', error);
@@ -775,6 +797,16 @@ export async function upsert(env, data, options = {}) {
 /** 从订阅同步账号库；旧订阅单一密码只进入 legacy 槽位。 */
 export async function syncFromSubscription(env, subscription, options = {}) {
   if (!subscription) return { success: true, skipped: true, reason: 'empty_subscription' };
+  // Batch I：訂閱新增/編輯不再自動新建帳號庫記錄（Admin 只讀，唯一例外是表單勾選
+  // 「同時新增到帳號庫」）；既有帳號的序號對應仍同步。初始種子匯入不帶此選項，照常新建。
+  if (options.onlyIfExists) {
+    const account = normalizeAccount(subscription.account);
+    const serial = normalizeSerial(subscription.accountSerial);
+    if (!account || !serial) return { success: true, skipped: true, reason: 'incomplete_pair' };
+    const existing = await getByAccount(env, account)
+      || (isDuplicateSerialAllowed(serial) ? null : await getBySerial(env, serial));
+    if (!existing) return { success: true, skipped: true, reason: 'account_not_exists' };
+  }
   const payload = {
     accountSerial: subscription.accountSerial || '',
     account: subscription.account || '',
@@ -823,6 +855,9 @@ export async function updateAndPropagate(env, originalAccount, data) {
   const ownership = data.ownership !== undefined
     ? normalizeOwnership(data.ownership, newSerial)
     : (current.ownership || inferOwnership(newSerial));
+  const accountStatus = data.status !== undefined
+    ? normalizeAccountStatus(data.status, current.status || '生效')
+    : (current.status || '生效');
   const credentialUpdates = { ...(data.credentialsEncrypted || {}) };
   if (data.legacyPasswordEncrypted !== undefined) credentialUpdates.legacy = String(data.legacyPasswordEncrypted || '');
   if (data.passwordEncrypted !== undefined) credentialUpdates.legacy = String(data.passwordEncrypted || '');
@@ -833,9 +868,9 @@ export async function updateAndPropagate(env, originalAccount, data) {
 
   try {
     await db.prepare(`UPDATE accounts
-      SET account_serial=?, account=?, password_encrypted=?, real_name=?, account_type=?, ownership=?, updated_at=?
+      SET account_serial=?, account=?, password_encrypted=?, real_name=?, account_type=?, ownership=?, status=?, updated_at=?
       WHERE account=?`)
-      .bind(newSerial, newAccount, credentialsEncrypted.legacy || '', realName, accountType, ownership, now, oldAccount).run();
+      .bind(newSerial, newAccount, credentialsEncrypted.legacy || '', realName, accountType, ownership, accountStatus, now, oldAccount).run();
     await bumpSerialCounter(env, ownership, newSerial);
 
     // 新结构使用 account 作为账号记录/凭据的唯一标识。D1 外键开启时会 ON UPDATE CASCADE；
@@ -852,7 +887,7 @@ export async function updateAndPropagate(env, originalAccount, data) {
     await db.batch([
       ...credentialStatements(db, newAccount, credentialsEncrypted, current.createdAt || now, now),
       buildHistoryStatement(db, 'update', {
-        accountSerial: newSerial, account: newAccount, realName, accountType, ownership, credentialsEncrypted, credentialStatus: status
+        accountSerial: newSerial, account: newAccount, realName, accountType, ownership, status: accountStatus, credentialsEncrypted, credentialStatus: status
       }, { previousSerial: oldSerial, previousAccount: oldAccount })
     ]);
 
@@ -884,7 +919,7 @@ export async function updateAndPropagate(env, originalAccount, data) {
 
     return {
       success: true,
-      account: { accountSerial: newSerial, account: newAccount, realName, accountType, ownership, credentialStatus: status, hasPassword: anyCredential(status), updatedAt: now },
+      account: { accountSerial: newSerial, account: newAccount, realName, accountType, ownership, status: accountStatus, credentialStatus: status, hasPassword: anyCredential(status), updatedAt: now },
       affectedSubscriptions: syncedSubscriptions,
       syncFailures
     };
@@ -963,7 +998,7 @@ export async function bulkDeleteAccounts(env, accountKeys) {
     const chunk = keys.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => '?').join(',');
     const accountRows = await db.prepare(`
-      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.password_encrypted,
+      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.status, a.password_encrypted,
              a.source_subscription_id, a.created_at, a.updated_at,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
@@ -986,6 +1021,7 @@ export async function bulkDeleteAccounts(env, accountKeys) {
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
         ownership: normalizeOwnership(row.ownership, row.account_serial),
+        status: normalizeAccountStatus(row.status),
         passwordEncrypted: String(row.password_encrypted || ''),
         sourceSubscriptionId: row.source_subscription_id ? String(row.source_subscription_id) : '',
         createdAt: row.created_at ? String(row.created_at) : '',
@@ -1118,7 +1154,7 @@ export async function listAllRaw(env) {
   try {
     await ensureD1Schema(env);
     const accountsResult = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, status, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts ORDER BY account_serial COLLATE NOCASE ASC, account COLLATE NOCASE ASC
     `).all();
@@ -1167,6 +1203,7 @@ export async function restoreAccounts(env, accounts, options = {}) {
         realName: item.realName || '',
         accountType: item.accountType || '',
         ...(item.ownership !== undefined ? { ownership: item.ownership } : {}),
+        ...(item.status !== undefined ? { status: item.status } : {}),
         credentialsEncrypted,
         legacyPasswordEncrypted: item.legacyPasswordEncrypted ?? item.passwordEncrypted ?? '',
         sourceSubscriptionId: String(item.sourceSubscriptionId || '')

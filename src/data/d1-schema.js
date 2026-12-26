@@ -76,7 +76,8 @@ export async function ensureD1Schema(env) {
         updated_at TEXT NOT NULL,
         real_name TEXT NOT NULL DEFAULT '',
         account_type TEXT NOT NULL DEFAULT '',
-        ownership TEXT NOT NULL DEFAULT ''
+        ownership TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT '生效'
       )`),
       db.prepare(`CREATE TABLE IF NOT EXISTS account_serial_counters (
         ownership TEXT PRIMARY KEY,
@@ -229,6 +230,11 @@ export async function ensureD1Schema(env) {
       try { await db.prepare("ALTER TABLE accounts ADD COLUMN ownership TEXT NOT NULL DEFAULT ''").run(); }
       catch (error) { if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error; }
     }
+    // Batch I：狀態欄（與 migration 0009 相同語意；setup reconcile 補登避免重複加欄）。
+    if (!columns.has('status')) {
+      try { await db.prepare("ALTER TABLE accounts ADD COLUMN status TEXT NOT NULL DEFAULT '生效'").run(); }
+      catch (error) { if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error; }
+    }
     // Batch C：公/私回填與序號計數器播種（與 migration 0007 相同語意，冪等）。
     // 僅依序號前綴 ^公司\d+號$ / ^个人\d+號$ 回填，其餘保持未分類。
     const serialDigits = (prefix) =>
@@ -238,6 +244,9 @@ export async function ensureD1Schema(env) {
       await db.batch([
         db.prepare(`UPDATE accounts SET ownership = '公司' WHERE ownership = '' AND ${serialDigits('公司')}`),
         db.prepare(`UPDATE accounts SET ownership = '个人' WHERE ownership = '' AND ${serialDigits('个人')}`),
+        // Batch I：公/私依序號「含有」回填（手動已選值不覆蓋）。
+        db.prepare("UPDATE accounts SET ownership = '公司' WHERE ownership = '' AND account_serial LIKE '%公司%'"),
+        db.prepare("UPDATE accounts SET ownership = '个人' WHERE ownership = '' AND account_serial LIKE '%个人%'"),
         db.prepare(`INSERT OR IGNORE INTO account_serial_counters (ownership, last_number)
           SELECT '公司', COALESCE(MAX(CAST(substr(account_serial, 3, length(account_serial) - 3) AS INTEGER)), 0)
           FROM accounts WHERE ${serialDigits('公司')}`),
@@ -255,6 +264,7 @@ export async function ensureD1Schema(env) {
       db.prepare('CREATE INDEX IF NOT EXISTS idx_accounts_real_name ON accounts(real_name)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_accounts_account_type ON accounts(account_type)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_accounts_ownership ON accounts(ownership)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_accounts_status ON accounts(status)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_account_credentials_type ON account_credentials(credential_type)'),
       db.prepare(`INSERT OR IGNORE INTO account_credentials (
         account, credential_type, password_encrypted, created_at, updated_at

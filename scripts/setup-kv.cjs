@@ -115,6 +115,9 @@ function reconcileAppliedMigrations() {
       "EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_database_backups')"],
     ['0006_voice_supplier_duplicate_serial.sql',
       "EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_accounts_serial_unique_except_voice_supplier')"],
+    // Batch I：新 Worker runtime 可能已补 status 欄，補登避免 0009 duplicate column。
+    ['0009_account_status_ownership_contains.sql',
+      "EXISTS (SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'status')"],
   ];
   const sql = checks.map(([name, cond]) =>
     `INSERT INTO d1_migrations (name, applied_at) SELECT '${name}', datetime('now') ` +

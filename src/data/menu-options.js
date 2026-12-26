@@ -461,3 +461,137 @@ export async function reorderMenuOptions(env, group, values) {
   if (group === 'categories') await syncLegacyCategories(env, menus.categories);
   return menus;
 }
+
+/**
+ * Batch J 需求 5：基礎資料庫導入/導出。
+ * 顯示順序與基礎資料庫五欄一致：使用人|訂閱名稱|會員級別|訂閱類型|分類標籤。
+ */
+export const MENU_GROUP_DISPLAY_ORDER = Object.freeze([
+  'users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories'
+]);
+export const MENU_GROUP_LABELS = Object.freeze({
+  users: '使用人',
+  subscriptionNames: '訂閱名稱',
+  memberLevels: '會員級別',
+  subscriptionTypes: '訂閱類型',
+  categories: '分類標籤'
+});
+
+/**
+ * 正規化導入內容：只接受已知組別；presentGroups 為導入檔實際包含的組別
+ * （覆蓋語意只作用於這些組，導入檔沒有的組別絕不動）。
+ * @param {any} input { group: [value, ...] }
+ */
+export function normalizeMenuImport(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw menuError('导入内容必须是 { 组别: [选项, ...] } 对象', 400);
+  }
+  const menus = {};
+  const presentGroups = [];
+  let duplicateInFile = 0;
+  for (const group of MENU_GROUP_DISPLAY_ORDER) {
+    if (!Object.prototype.hasOwnProperty.call(input, group)) continue;
+    if (!Array.isArray(input[group])) throw menuError(`「${MENU_GROUP_LABELS[group]}」必须是数组`, 400);
+    presentGroups.push(group);
+    const rawCount = input[group].map((value) => cleanOption(value)).filter(Boolean).length;
+    menus[group] = normalizeList(input[group]);
+    duplicateInFile += rawCount - menus[group].length;
+  }
+  if (!presentGroups.length) throw menuError('导入内容没有可识别的组别（使用人/訂閱名稱/會員級別/訂閱類型/分類標籤）', 400);
+  return { menus, presentGroups, duplicateInFile };
+}
+
+/**
+ * 對比導入與現有：不存在→新增、完全相同→跳過；
+ * overwrite 時，導入組別內既有但導入檔未包含者→刪除（整組取代語意）。
+ * @param {Record<string,string[]>} current
+ * @param {{menus: Record<string,string[]>, presentGroups: string[], duplicateInFile: number}} incoming
+ * @param {boolean} overwrite
+ */
+export function diffMenuImport(current, incoming, overwrite = false) {
+  const groups = {};
+  const totals = { add: 0, skip: 0, remove: 0, duplicateInFile: incoming.duplicateInFile || 0 };
+  for (const group of incoming.presentGroups) {
+    const existing = Array.isArray(current[group]) ? current[group] : [];
+    const existingSet = new Set(existing);
+    const incomingSet = new Set(incoming.menus[group]);
+    const add = incoming.menus[group].filter((value) => !existingSet.has(value));
+    const skip = incoming.menus[group].filter((value) => existingSet.has(value));
+    const remove = overwrite ? existing.filter((value) => !incomingSet.has(value)) : [];
+    const resultCount = overwrite ? incoming.menus[group].length : existing.length + add.length;
+    if (resultCount > MAX_OPTIONS_PER_GROUP) {
+      throw menuError(`「${MENU_GROUP_LABELS[group]}」导入后将超过上限 ${MAX_OPTIONS_PER_GROUP} 项，已取消`, 400);
+    }
+    groups[group] = { label: MENU_GROUP_LABELS[group], add, skip, remove, existingCount: existing.length, incomingCount: incoming.menus[group].length };
+    totals.add += add.length;
+    totals.skip += skip.length;
+    totals.remove += remove.length;
+  }
+  return { overwrite: !!overwrite, groups, totals };
+}
+
+/** 對比預覽（不寫入）。 @param {any} env @param {any} input @param {boolean} overwrite */
+export async function previewMenuImport(env, input, overwrite = false) {
+  const incoming = normalizeMenuImport(input);
+  const current = await getMenuOptions(env);
+  return diffMenuImport(current, incoming, overwrite);
+}
+
+/**
+ * 套用導入：重新對比現有數據後才寫入（防預覽後被篡改/數據已變）。
+ * 不覆蓋＝只新增不存在、相同跳過、絕不刪除；新項按導入順序追加在該組末尾。
+ * 覆蓋＝導入檔包含的組別整組取代為導入內容與順序（同名更新排序，
+ * 導入檔未包含的既有選項會被刪除）；導入檔沒有的組別不受影響。
+ * @param {any} env @param {any} input @param {{overwrite?: boolean}} options
+ */
+export async function importMenuOptions(env, input, options = {}) {
+  const overwrite = options.overwrite === true;
+  const incoming = normalizeMenuImport(input);
+  const current = await getMenuOptions(env);
+  const diff = diffMenuImport(current, incoming, overwrite);
+
+  const next = {};
+  for (const group of GROUPS) next[group] = [...(current[group] || [])];
+  for (const group of incoming.presentGroups) {
+    next[group] = overwrite
+      ? [...incoming.menus[group]]
+      : [...current[group], ...diff.groups[group].add];
+  }
+
+  if (!hasD1Binding(env)) {
+    await putKVJson(env, LEGACY_KEY, next);
+    if (incoming.presentGroups.includes('categories')) await syncLegacyCategories(env, next.categories);
+    return { diff, menus: next };
+  }
+
+  await ensureD1MenusInitialized(env);
+  const db = env.SUBSCRIPTIONS_DB;
+  const now = new Date().toISOString();
+  const statements = [];
+  for (const group of incoming.presentGroups) {
+    if (overwrite) {
+      statements.push(db.prepare('DELETE FROM menu_options WHERE group_key = ?').bind(group));
+      next[group].forEach((value, index) => {
+        statements.push(db.prepare(`INSERT INTO menu_options (group_key, value, sort_order, created_at, updated_at)
+                                    VALUES (?, ?, ?, ?, ?)`)
+          .bind(group, value, index, now, now));
+      });
+    } else {
+      const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM menu_options WHERE group_key = ?').bind(group).first();
+      const base = Number(maxRow?.max_sort ?? -1) + 1;
+      diff.groups[group].add.forEach((value, index) => {
+        statements.push(db.prepare(`INSERT OR IGNORE INTO menu_options (group_key, value, sort_order, created_at, updated_at)
+                                    VALUES (?, ?, ?, ?, ?)`)
+          .bind(group, value, base + index, now, now));
+      });
+    }
+    statements.push(db.prepare(`INSERT INTO menu_option_groups (group_key, initialized_at, updated_at)
+                                VALUES (?, ?, ?)
+                                ON CONFLICT(group_key) DO UPDATE SET updated_at = excluded.updated_at`)
+      .bind(group, now, now));
+  }
+  if (statements.length) await db.batch(statements);
+  const menus = await getD1Menus(env);
+  if (incoming.presentGroups.includes('categories')) await syncLegacyCategories(env, menus.categories);
+  return { diff, menus };
+}

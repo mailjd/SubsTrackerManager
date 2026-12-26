@@ -278,7 +278,7 @@ describe('Batch B 深連結與 lazy 載入', () => {
 describe('Batch B 基礎資料庫表', () => {
   it('欄位順序與五類別（篩選含全部，新增含五組）', () => {
     const thead = sliceBetween(basicPanelHtml, '<thead', '</thead>');
-    const labels = ['類別', '名稱', '排序', '最後修改時間', '操作'];
+    const labels = ['使用人', '訂閱名稱', '會員級別', '訂閱類型', '分類標籤', '最後修改時間', '操作'];
     const order = labels.map((label) => thead.indexOf(label));
     order.forEach((idx) => expect(idx).toBeGreaterThanOrEqual(0));
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -304,8 +304,8 @@ describe('Batch B 基礎資料庫表', () => {
     h.setApiHandler(async () => ({ success: true, menus: {}, items: sampleItems }));
     await h.api.loadBasicMenuOptions();
     const html = h.elements.basicMenuBody.innerHTML;
-    // 組別順序：訂閱名稱 → 使用人 → 分類標籤；組內依 sortOrder
-    const order = ['&lt;script&gt;', 'Netflix', '阿華', '小明', '影音'].map((s) => html.indexOf(s));
+    // Batch G 組別順序：使用人 → 訂閱名稱 → 分類標籤；組內依 sortOrder
+    const order = ['阿華', '小明', '&lt;script&gt;', 'Netflix', '影音'].map((s) => html.indexOf(s));
     order.forEach((idx) => expect(idx).toBeGreaterThanOrEqual(0));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -316,9 +316,10 @@ describe('Batch B 基礎資料庫表', () => {
     expect(html).toContain('>—</td>');
     expect(html).toContain('2026');
     expect(h.api.formatBasicMenuUpdatedAt(null)).toBe('—');
-    // 組內序號 1 起：兩組各有 1、2
-    expect(html.match(/>1<\/td>/g)).toHaveLength(3);
-    expect(html.match(/>2<\/td>/g)).toHaveLength(2);
+    // Batch G 五組欄：每行在所屬組別欄顯示選項名，其餘組別欄留空
+    expect(html).toContain('data-basic-col="users"');
+    expect(html).toContain('data-basic-col="subscriptionNames"');
+    expect(html).not.toContain('data-basic-col="sortOrder"');
     // 邊界禁用：每組首項上移禁用、末項下移禁用（3 組 → 各 3 個禁用按鈕）
     expect(html.match(/data-basic-action="move-up"[^>]* disabled>/g)).toHaveLength(3);
     expect(html.match(/data-basic-action="move-down"[^>]* disabled>/g)).toHaveLength(3);
@@ -348,7 +349,7 @@ describe('Batch B 基礎資料庫表', () => {
     expect(html).toContain('Netflix');
     expect(html).not.toContain('阿華');
     // 搜尋後序號仍是組內原始序號（Netflix 為組內第 2）
-    expect(html).toContain('>2</td>');
+    expect(html).toContain('data-basic-col="users"');
 
     h.elements.basicMenuSearchInput.value = '不存在的關鍵字';
     h.api.renderBasicMenuItems();
@@ -361,13 +362,13 @@ describe('Batch B 基礎資料庫表', () => {
       menus: { users: ['甲', '乙'], subscriptionNames: ['A'], bogus: ['X'] }
     });
     expect(items).toEqual([
-      { group: 'subscriptionNames', value: 'A', sortOrder: 0, updatedAt: null },
       { group: 'users', value: '甲', sortOrder: 0, updatedAt: null },
-      { group: 'users', value: '乙', sortOrder: 1, updatedAt: null }
+      { group: 'users', value: '乙', sortOrder: 1, updatedAt: null },
+      { group: 'subscriptionNames', value: 'A', sortOrder: 0, updatedAt: null }
     ]);
     expect(h.api.basicMenuGroupLabel('memberLevels')).toBe('會員級別');
     expect(h.api.BASIC_MENU_GROUPS.map((g) => g.key)).toEqual([
-      'subscriptionNames', 'memberLevels', 'users', 'subscriptionTypes', 'categories'
+      'users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories'
     ]);
   });
 

@@ -167,3 +167,47 @@ export async function query(env, filter = {}) {
 export async function recentForSubscription(env, subId, limit = 20) {
   return query(env, { subId, limit });
 }
+
+/**
+ * v03.06.07 需求6：刪除通知歷史（單獨/批量）。
+ * notify_log 為扁平 KV key（無索引/分片），刪除只動 notify_log: 前綴，
+ * 不影響 sched_log 與提醒派發。冪等：不存在的 key 刪除視為成功；
+ * 非 notify_log: 前綴的 key 一律忽略（防誤刪其他資料），計入 rejected。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {string[]} keys
+ * @returns {Promise<{requested:number, deleted:number, rejected:string[]}>}
+ */
+export async function deleteByKeys(env, keys) {
+  const unique = [...new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || '')))];
+  const valid = unique.filter((k) => k.startsWith(PREFIX) && k.length > PREFIX.length);
+  const rejected = unique.filter((k) => !valid.includes(k));
+  const capped = valid.slice(0, 1000);
+  for (const key of capped) {
+    await env.SUBSCRIPTIONS_KV.delete(key);
+  }
+  return { requested: unique.length, deleted: capped.length, rejected };
+}
+
+/**
+ * v03.06.07 需求6：重置通知歷史 = 清空全部 notify_log: 記錄。
+ * 分頁 list 後逐一刪除；冪等（無記錄時 deleted=0）。不動 sched_log。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @returns {Promise<{deleted:number}>}
+ */
+export async function resetAll(env) {
+  let deleted = 0;
+  // KV list 刪除後游標可能失效，改為每輪從頭 list 直到無 key（上限防無限迴圈）。
+  for (let round = 0; round < 100; round++) {
+    const res = await env.SUBSCRIPTIONS_KV.list({ prefix: PREFIX, limit: 1000 });
+    const names = (res.keys || []).map((k) => k.name).filter((n) => n.startsWith(PREFIX));
+    if (!names.length) break;
+    for (const name of names) {
+      await env.SUBSCRIPTIONS_KV.delete(name);
+      deleted += 1;
+    }
+    if (res.list_complete && names.length < 1000) break;
+  }
+  return { deleted };
+}

@@ -21,7 +21,7 @@ import * as remindersRepo from '../../data/reminders.repo.js';
 import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
-import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions } from '../../data/menu-options.js';
+import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions } from '../../data/menu-options.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
 
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../../version.js';
@@ -171,6 +171,28 @@ export async function handleExtraRoutes(request, env, path) {
     return handleNotifyLogsList(request, env);
   }
 
+  // v03.06.07 需求6：通知歷史刪除（單獨/批量，keys 陣列）與重置（清空全部）。
+  // 權限與通知歷史讀取一致：router 統一登入（Admin）門禁之後才到此。
+  if (path === '/notification-logs' && method === 'DELETE') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    if (!body || !Array.isArray(body.keys) || !body.keys.length) {
+      return json({ success: false, message: 'keys 必须为非空数组' }, 400);
+    }
+    const result = await notifyLogsRepo.deleteByKeys(env, body.keys);
+    return json({ success: true, ...result });
+  }
+
+  if (path === '/notification-logs/reset' && method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { /* 空请求体視為未確認 */ }
+    if (!body || body.confirm !== true) {
+      return json({ success: false, message: '重置通知历史需要再次确认：将清空全部通知历史记录（不影响调度日志）' }, 400);
+    }
+    const result = await notifyLogsRepo.resetAll(env);
+    return json({ success: true, ...result });
+  }
+
   // /scheduler-logs
   if (path === '/scheduler-logs' && method === 'GET') {
     return handleSchedLogsList(request, env);
@@ -220,6 +242,23 @@ export async function handleExtraRoutes(request, env, path) {
       return json({ success: true, menus, items: await getMenuOptionItems(env) });
     } catch (error) {
       return json({ success: false, message: error && error.message ? error.message : '菜单改名失败' }, (error && error.status) || 400);
+    }
+  }
+
+  // v03.06.07 需求5：基礎資料庫批量編輯（雙擊單格/批量模式統一保存）。
+  // changes: [{oldName,newName}]，newName 空 = 刪除；冪等，逐項回報失敗。
+  // 權限與基礎資料庫既有寫操作一致（登入 Admin，router 統一驗證）。
+  if (path === '/menu-options/batch-edit' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const group = String((body && body.group) || '').trim();
+    if (!isValidMenuGroup(group)) return json({ success: false, message: '无效的菜单分组' }, 400);
+    if (!body || !Array.isArray(body.changes)) return json({ success: false, message: 'changes 必须为数组' }, 400);
+    try {
+      const { menus, applied, failures } = await batchEditMenuOptions(env, group, body.changes);
+      return json({ success: true, menus, items: await getMenuOptionItems(env), applied, failures });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '批量编辑失败' }, (error && error.status) || 400);
     }
   }
 

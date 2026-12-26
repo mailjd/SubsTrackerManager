@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.6">
+  <meta name="substracker-build" content="3.6.7">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -699,13 +699,13 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.6</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.7</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
     <div id="subscriptionsOriginalView" class="table-container bg-white rounded-lg overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full divide-y divide-gray-200 responsive-table">
+        <table id="subscriptionsOriginalTable" class="w-full divide-y divide-gray-200 responsive-table">
           <thead class="bg-gray-50">
             <tr>
               <th scope="col" class="px-3 py-3 text-center text-sm font-medium text-gray-500" style="width: 42px;">
@@ -8014,6 +8014,19 @@ const lunarBiz = {
     setTimeout(enhanceTableNow,100);
   });
 })();
+</script>
+<script>
+  // v03.06.07 需求2：訂閱記錄原始模式摘要表統一表頭（選擇/操作欄固定）
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.initUnifiedTableHeaders) {
+      window.initUnifiedTableHeaders('subscriptionsOriginalTable', {
+        key: 'subscriptionOriginal',
+        cols: ['select', 'name', 'type', 'expiry', 'amount', 'reminder', 'status', 'actions'],
+        fixedLeft: ['select'],
+        fixedRight: ['actions']
+      });
+    }
+  });
 </script>
 </body>
 </html>

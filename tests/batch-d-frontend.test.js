@@ -145,17 +145,18 @@ describe('Batch D 雙 Tab 版面狀態分離', () => {
 
   it('基礎表 state 正規化：操作欄固定最後、非法欄/篩選被丟棄、欄寬夾限', () => {
     const { normalizeBasicTableState, defaultBasicTableState } = loadBasicStateLogic(fakeStorage());
-    expect(defaultBasicTableState().order).toEqual(['users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
+    expect(defaultBasicTableState().order).toEqual(['seq', 'users', 'subscriptionNames', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
     const normalized = normalizeBasicTableState({
       order: ['actions', 'subscriptionNames', 'users', 'bogus', 'subscriptionNames'],
       widths: { subscriptionNames: 9999, users: 10 },
       sort: { column: 'subscriptionNames', direction: 'desc' },
       filters: { users: ['阿華'], actions: ['x'], bogus: ['y'] },
     });
-    expect(normalized.order).toEqual(['subscriptionNames', 'users', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
+    expect(normalized.order).toEqual(['seq', 'subscriptionNames', 'users', 'memberLevels', 'subscriptionTypes', 'categories', 'updatedAt', 'actions']);
+    expect(normalized.order[0]).toBe('seq'); // v03.06.07 序號欄固定最左
     expect(normalized.order[normalized.order.length - 1]).toBe('actions');
     expect(normalized.widths.subscriptionNames).toBe(700);
-    expect(normalized.widths.users).toBe(70);
+    expect(normalized.widths.users).toBe(48); // v03.06.07 欄寬下限 48（序號欄 64）
     expect(normalized.sort).toEqual({ column: 'subscriptionNames', direction: 'desc' });
     expect(normalized.filters).toEqual({ users: ['阿華'] });
     expect(normalizeBasicTableState(null).sort).toEqual({ column: null, direction: 'none' });
@@ -167,7 +168,7 @@ describe('Batch D 雙 Tab 版面狀態分離', () => {
     }
     expect(html).toContain("document.addEventListener('dragstart'");
     expect(html).toContain("event.target.closest('#basicMenuTable thead th[data-basic-col]')");
-    expect(html).toContain("basicTableState.order = [...dataOrder, 'actions']");
+    expect(html).toContain("basicTableState.order = ['seq', ...dataOrder, 'actions']");
     expect(html).toContain("document.addEventListener('dblclick'");
     expect(html).toContain('function openBasicSortMenu(btn)');
     expect(html).toContain('function basicFacetValues(col)');
@@ -175,8 +176,8 @@ describe('Batch D 雙 Tab 版面狀態分離', () => {
     expect(html).toContain("event.target.closest('#basicMenuTable .db-resize-grip')");
     expect(html).toContain('id="basicClearHeaderFiltersBtn"');
     // 基礎篩選在 render 內前端完成
-    expect(html).toContain('basicFilterValue(item, col, idx)');
-    expect(html).toContain('compareBasicTableValues(a, b, sortCol, groupIndex)');
+    expect(html).toContain('basicRowFilterValue(row, col)');
+    expect(html).toContain('compareBasicRows(a, b, sortCol, direction)');
   });
 });
 

@@ -463,6 +463,115 @@ export async function reorderMenuOptions(env, group, values) {
 }
 
 /**
+ * v03.06.07 需求5：基礎資料庫批量編輯（單格雙擊編輯亦走此路徑，changes 長度 1）。
+ * changes: [{ oldName, newName }]，newName 空字串 = 刪除該選項。
+ * - 改名保留原 sort_order，不級聯既有訂閱記錄；categories 同步 legacy KV。
+ * - 冪等：oldName 已不存在但 newName 已存在（或刪除目標已不存在）視為已套用，
+ *   重送同一批 changes 不會報錯或重複改動。
+ * - 逐項回報：applied / failures（含原因）；失敗項不寫入，其餘照常套用。
+ * - 交換名稱（A→B、B→A）支援：D1 先改暫存值再改最終值，同一 batch。
+ * @param {any} env @param {string} group
+ * @param {Array<{oldName?: any, newName?: any}>} changes
+ * @returns {Promise<{menus: any, applied: Array<any>, failures: Array<any>}>}
+ */
+export async function batchEditMenuOptions(env, group, changes) {
+  if (!isValidMenuGroup(group)) throw menuError('无效的菜单分组', 400);
+  if (!Array.isArray(changes)) throw menuError('changes 必须为数组', 400);
+  if (changes.length > MAX_OPTIONS_PER_GROUP) throw menuError('批量编辑数量超出上限', 400);
+
+  const useD1 = hasD1Binding(env);
+  if (useD1) await ensureD1MenusInitialized(env);
+  const current = useD1 ? await getD1GroupValues(env, group) : (await getFallbackMenus(env))[group];
+  const currentSet = new Set(current);
+
+  const applied = [];
+  const failures = [];
+  const pending = []; // { oldName, newName } 待寫入（newName '' = 刪除）
+  const seenOld = new Set();
+  for (const raw of changes) {
+    const oldName = cleanOption(raw && raw.oldName);
+    const newName = cleanOption(raw && raw.newName);
+    if (!oldName) { failures.push({ oldName: String((raw && raw.oldName) || ''), newName, reason: '原菜单项不能为空' }); continue; }
+    if (seenOld.has(oldName)) { failures.push({ oldName, newName, reason: '同一菜单项重复提交' }); continue; }
+    seenOld.add(oldName);
+    if (newName === oldName) { applied.push({ oldName, newName, action: 'noop' }); continue; }
+    if (!currentSet.has(oldName)) {
+      // 冪等：已改名（新名存在）或已刪除（目標不存在）視為已套用
+      if (!newName || currentSet.has(newName)) { applied.push({ oldName, newName, action: 'already-applied' }); continue; }
+      failures.push({ oldName, newName, reason: '菜单项不存在' });
+      continue;
+    }
+    pending.push({ oldName, newName });
+  }
+
+  // 檢查最終清單重複：與未改動項或另一改名目標撞名者逐項失敗並剔除後重算
+  let active = pending;
+  for (let round = 0; round <= pending.length; round++) {
+    const changeByOld = new Map(active.map((c) => [c.oldName, c.newName]));
+    const finalList = [];
+    for (const value of current) {
+      if (changeByOld.has(value)) {
+        const next = changeByOld.get(value);
+        if (next) finalList.push(next);
+      } else finalList.push(value);
+    }
+    const counts = new Map();
+    finalList.forEach((v) => counts.set(v, (counts.get(v) || 0) + 1));
+    const dupes = new Set([...counts.entries()].filter(([, n]) => n > 1).map(([v]) => v));
+    if (!dupes.size) break;
+    const kept = [];
+    for (const c of active) {
+      if (c.newName && dupes.has(c.newName)) failures.push({ ...c, reason: '菜单项已存在' });
+      else kept.push(c);
+    }
+    if (kept.length === active.length) break;
+    active = kept;
+  }
+
+  if (active.length) {
+    const changeByOld = new Map(active.map((c) => [c.oldName, c.newName]));
+    const finalList = [];
+    for (const value of current) {
+      if (changeByOld.has(value)) {
+        const next = changeByOld.get(value);
+        if (next) finalList.push(next);
+      } else finalList.push(value);
+    }
+    if (!useD1) {
+      const all = await getFallbackMenus(env);
+      all[group] = finalList;
+      await putKVJson(env, LEGACY_KEY, all);
+      if (group === 'categories') await syncLegacyCategories(env, all.categories);
+      active.forEach((c) => applied.push({ ...c, action: c.newName ? 'rename' : 'delete' }));
+      return { menus: all, applied, failures };
+    }
+    const db = env.SUBSCRIPTIONS_DB;
+    const now = new Date().toISOString();
+    const stamp = Date.now().toString(36);
+    const statements = [];
+    active.filter((c) => !c.newName).forEach((c) => {
+      statements.push(db.prepare('DELETE FROM menu_options WHERE group_key = ? AND value = ?').bind(group, c.oldName));
+    });
+    const renames = active.filter((c) => c.newName);
+    renames.forEach((c, i) => {
+      statements.push(db.prepare('UPDATE menu_options SET value = ?, updated_at = ? WHERE group_key = ? AND value = ?')
+        .bind(`\u0000batch-${stamp}-${i}`, now, group, c.oldName));
+    });
+    renames.forEach((c, i) => {
+      statements.push(db.prepare('UPDATE menu_options SET value = ?, updated_at = ? WHERE group_key = ? AND value = ?')
+        .bind(c.newName, now, group, `\u0000batch-${stamp}-${i}`));
+    });
+    statements.push(db.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group));
+    await db.batch(statements);
+    active.forEach((c) => applied.push({ ...c, action: c.newName ? 'rename' : 'delete' }));
+  }
+
+  const menus = useD1 ? await getD1Menus(env) : await getFallbackMenus(env);
+  if (useD1 && group === 'categories' && active.length) await syncLegacyCategories(env, menus.categories);
+  return { menus, applied, failures };
+}
+
+/**
  * Batch J 需求 5：基礎資料庫導入/導出。
  * 顯示順序與基礎資料庫五欄一致：使用人|訂閱名稱|會員級別|訂閱類型|分類標籤。
  */

@@ -304,8 +304,8 @@ describe('Batch B 基礎資料庫表', () => {
     h.setApiHandler(async () => ({ success: true, menus: {}, items: sampleItems }));
     await h.api.loadBasicMenuOptions();
     const html = h.elements.basicMenuBody.innerHTML;
-    // Batch G 組別順序：使用人 → 訂閱名稱 → 分類標籤；組內依 sortOrder
-    const order = ['阿華', '小明', '&lt;script&gt;', 'Netflix', '影音'].map((s) => html.indexOf(s));
+    // zip 顯示模型：五組按序並排逐行（行1 阿華|script(sortOrder0)|…|影音，行2 小明|Netflix）
+    const order = ['阿華', '&lt;script&gt;', '影音', '小明', 'Netflix'].map((s) => html.indexOf(s));
     order.forEach((idx) => expect(idx).toBeGreaterThanOrEqual(0));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -316,13 +316,18 @@ describe('Batch B 基礎資料庫表', () => {
     expect(html).toContain('>—</td>');
     expect(html).toContain('2026');
     expect(h.api.formatBasicMenuUpdatedAt(null)).toBe('—');
-    // Batch G 五組欄：每行在所屬組別欄顯示選項名，其餘組別欄留空
+    // zip 五組欄：每行五欄並排，短組尾部空白
     expect(html).toContain('data-basic-col="users"');
     expect(html).toContain('data-basic-col="subscriptionNames"');
     expect(html).not.toContain('data-basic-col="sortOrder"');
-    // 邊界禁用：每組首項上移禁用、末項下移禁用（3 組 → 各 3 個禁用按鈕）
-    expect(html.match(/data-basic-action="move-up"[^>]* disabled>/g)).toHaveLength(3);
-    expect(html.match(/data-basic-action="move-down"[^>]* disabled>/g)).toHaveLength(3);
+    // v03.06.07：全部類別不顯示操作欄（無編輯/刪除按鈕），序號 3 字元 001..002（zip 行數=最長組=2）
+    expect(html).not.toContain('data-basic-action=');
+    expect(html).not.toContain('上移');
+    expect(html).not.toContain('下移');
+    const seqs = [...html.matchAll(/data-basic-col="seq"[^>]*>(\d+)</g)].map((m) => Number(m[1]));
+    expect(seqs).toEqual([1, 2]);
+    expect(html).toContain('>001</td>');
+    expect(html).toContain('>002</td>');
     expect(h.elements.basicMenuSummary.textContent).toContain('共 5 項');
     // 全部篩選時重置禁用
     expect(h.elements.basicMenuResetBtn.disabled).toBe(true);

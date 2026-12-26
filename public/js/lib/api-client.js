@@ -74,7 +74,7 @@
     get: (url, params) => request('GET', url + qs(params)),
     post: (url, body) => request('POST', url, body),
     put: (url, body) => request('PUT', url, body),
-    delete: (url) => request('DELETE', url),
+    delete: (url, body) => request('DELETE', url, body),
     qs
   };
 })(typeof window !== 'undefined' ? window : globalThis);

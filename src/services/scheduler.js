@@ -306,7 +306,7 @@ export async function checkExpiringSubscriptions(env) {
       hoursRemaining: Math.round(c.hoursDiff)
     }));
     const content = formatNotificationContent(enrichedSubs, config);
-    const title = '订阅到期/续费提醒';
+    const title = enrichedSubs.length === 1 ? `⚠ ${enrichedSubs[0].name}` : '订阅到期/续费提醒';
 
     // 给 dispatch 提供主 subId+ruleId（聚合通知用第一条做归属）
     const primary = ready[0];

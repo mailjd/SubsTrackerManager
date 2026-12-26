@@ -100,7 +100,7 @@
     </div>
   </nav>
 
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div data-app-content class="app-content-shell px-4 sm:px-6 lg:px-8 py-8">
     <!-- 页面头部（与订阅记录的 h2 + subtitle 模式一致） -->
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
       <div>
@@ -201,22 +201,33 @@
       <div id="schedLogs" class="px-4 pb-4 mt-2 space-y-2 text-xs"></div>
     </details>
 
+    <!-- v03.06.07 需求6：通知歷史記錄管理（批量移除/重置） -->
+    <div class="flex flex-wrap items-center gap-3 mb-2 px-1">
+      <span class="text-xs text-gray-400">表頭可拖動重排、雙擊排序、箭頭下拉多值篩選</span>
+      <span id="notifySelectedCount" class="text-sm text-gray-500">已選 0 條</span>
+      <button id="notifyBulkDeleteBtn" type="button" disabled class="px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 disabled:bg-gray-300 text-white rounded-md"><i class="fas fa-trash-alt mr-1"></i>批量移除</button>
+      <button id="notifyResetBtn" type="button" class="px-3 py-1.5 text-sm border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 rounded-md"><i class="fas fa-undo mr-1"></i>重置記錄</button>
+      <button id="notifyClearHeaderFiltersBtn" type="button" class="hidden text-sm text-amber-700 hover:text-amber-900 font-medium"><i class="fas fa-filter mr-1"></i>清除全部篩選</button>
+    </div>
+
     <!-- 主表格 -->
     <div class="bg-white rounded-lg shadow-md overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
+        <table id="notifyLogsTable" class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
+              <th class="px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider"><input id="notifySelectAll" type="checkbox" class="h-4 w-4 text-indigo-600 rounded" aria-label="全選當前顯示記錄"></th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">时间</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">订阅</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">规则</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">渠道</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">状态</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">详情</th>
+              <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">操作</th>
             </tr>
           </thead>
           <tbody id="logsBody" class="divide-y divide-gray-200 bg-white">
-            <tr><td colspan="6" class="px-4 py-12 text-center text-gray-400">加载中…</td></tr>
+            <tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">加载中…</td></tr>
           </tbody>
         </table>
       </div>
@@ -331,6 +342,7 @@
     }
 
     async function loadLogs() {
+      clearNotifySelection();
       const subId = document.getElementById('filterSubId').value.trim();
       const channel = document.getElementById('filterChannel').value;
       const status = document.getElementById('filterStatus').value;
@@ -345,7 +357,7 @@
       }
 
       const tbody = document.getElementById('logsBody');
-      tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-12 text-center text-gray-400">加载中…</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">加载中…</td></tr>';
       try {
         const data = await ApiClient.get('/api/notification-logs', params);
         const logs = (data && data.logs) || [];
@@ -356,23 +368,70 @@
         document.getElementById('metricLatest').textContent = logs.length ? fmtTime(logs[0].timestamp) : '-';
 
         if (logs.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-12 text-center text-gray-400">没有匹配的记录</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">没有匹配的记录</td></tr>';
           return;
         }
         tbody.innerHTML = logs.map(l => {
           const subName = subNameMap[l.subId] || l.subId;
           const rowClass = l.status === 'failed' ? 'row-failed' : 'row-success';
+          const encodedKey = escapeHtml(encodeURIComponent(l.key || ''));
           return '<tr class="' + rowClass + ' hover:bg-opacity-75">'
-            + '<td class="px-4 py-3 align-top whitespace-nowrap font-mono text-xs">' + escapeHtml(fmtTime(l.timestamp)) + '</td>'
+            + '<td class="px-3 py-3 align-top text-center"><input type="checkbox" class="notify-row-select h-4 w-4 text-indigo-600 rounded" data-notify-key="' + encodedKey + '" aria-label="選擇此記錄"></td>'
+            + '<td class="px-4 py-3 align-top whitespace-nowrap font-mono text-xs" data-uvalue="' + escapeHtml(l.timestamp || '') + '">' + escapeHtml(fmtTime(l.timestamp)) + '</td>'
             + '<td class="px-4 py-3 align-top">' + escapeHtml(subName) + '</td>'
-            + '<td class="px-4 py-3 align-top">' + ruleLabel(l.ruleId) + '</td>'
+            + '<td class="px-4 py-3 align-top" data-uvalue="' + escapeHtml(l.ruleId || 'none') + '">' + ruleLabel(l.ruleId) + '</td>'
             + '<td class="px-4 py-3 align-top font-medium">' + escapeHtml(l.channel) + '</td>'
-            + '<td class="px-4 py-3 align-top">' + statusBadge(l.status) + '</td>'
+            + '<td class="px-4 py-3 align-top" data-uvalue="' + escapeHtml(l.status || '') + '">' + statusBadge(l.status) + '</td>'
             + '<td class="px-4 py-3 align-top text-xs">' + buildDetail(l) + '</td>'
+            + '<td class="px-4 py-3 align-top text-right whitespace-nowrap"><button type="button" class="notify-row-delete text-red-600 hover:text-red-800" data-notify-key="' + encodedKey + '"><i class="fas fa-trash mr-1"></i>移除</button></td>'
             + '</tr>';
         }).join('');
       } catch (err) {
-        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-12 text-center text-red-500">加载失败：' + escapeHtml(err.message) + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-12 text-center text-red-500">加载失败：' + escapeHtml(err.message) + '</td></tr>';
+      }
+    }
+
+    // ─── v03.06.07 需求6：單獨/批量移除 + 重置記錄 ───
+    const selectedNotifyKeys = new Set();
+    function updateNotifySelectionUi() {
+      const countEl = document.getElementById('notifySelectedCount');
+      if (countEl) countEl.textContent = '已選 ' + selectedNotifyKeys.size + ' 條';
+      const bulkBtn = document.getElementById('notifyBulkDeleteBtn');
+      if (bulkBtn) bulkBtn.disabled = selectedNotifyKeys.size === 0;
+      const all = document.getElementById('notifySelectAll');
+      if (all) {
+        const boxes = [...document.querySelectorAll('.notify-row-select')];
+        const visible = boxes.filter(b => b.closest('tr') && b.closest('tr').style.display !== 'none');
+        all.checked = visible.length > 0 && visible.every(b => b.checked);
+        all.indeterminate = visible.some(b => b.checked) && !all.checked;
+      }
+    }
+    function clearNotifySelection() {
+      selectedNotifyKeys.clear();
+      updateNotifySelectionUi();
+    }
+    async function deleteNotifyKeys(keys, label) {
+      if (!keys.length) return;
+      if (!confirm('確定移除' + label + '嗎？\n此操作只刪除通知歷史記錄，不影響提醒派發與調度日志。')) return;
+      try {
+        const data = await ApiClient.delete('/api/notification-logs', { keys });
+        alert('已移除 ' + Number((data && data.deleted) || 0) + ' 條通知歷史記錄');
+        clearNotifySelection();
+        await loadLogs();
+      } catch (err) {
+        alert('移除失敗：' + err.message);
+      }
+    }
+    async function resetNotifyLogs() {
+      if (!confirm('確定重置通知歷史嗎？\n將清空全部通知歷史記錄（不影響調度日志與提醒派發）。')) return;
+      if (!confirm('再次確認：全部通知歷史記錄將被永久清空，無法還原。確定繼續？')) return;
+      try {
+        const data = await ApiClient.post('/api/notification-logs/reset', { confirm: true });
+        alert('已重置通知歷史，共清空 ' + Number((data && data.deleted) || 0) + ' 條記錄');
+        clearNotifySelection();
+        await loadLogs();
+      } catch (err) {
+        alert('重置失敗：' + err.message);
       }
     }
 
@@ -477,8 +536,49 @@
     }
 
     // ─── 启动 ───
+    document.getElementById('logsBody').addEventListener('change', (e) => {
+      const box = e.target.closest('.notify-row-select');
+      if (!box) return;
+      const key = decodeURIComponent(box.dataset.notifyKey || '');
+      if (box.checked) selectedNotifyKeys.add(key); else selectedNotifyKeys.delete(key);
+      updateNotifySelectionUi();
+    });
+    document.getElementById('logsBody').addEventListener('click', (e) => {
+      const btn = e.target.closest('.notify-row-delete');
+      if (!btn) return;
+      deleteNotifyKeys([decodeURIComponent(btn.dataset.notifyKey || '')], '此條通知歷史記錄');
+    });
+    document.getElementById('notifySelectAll').addEventListener('change', (e) => {
+      document.querySelectorAll('.notify-row-select').forEach((box) => {
+        const tr = box.closest('tr');
+        if (tr && tr.style.display === 'none') return;
+        box.checked = e.target.checked;
+        const key = decodeURIComponent(box.dataset.notifyKey || '');
+        if (box.checked) selectedNotifyKeys.add(key); else selectedNotifyKeys.delete(key);
+      });
+      updateNotifySelectionUi();
+    });
+    document.getElementById('notifyBulkDeleteBtn').addEventListener('click', () => {
+      deleteNotifyKeys([...selectedNotifyKeys], '已選的 ' + selectedNotifyKeys.size + ' 條通知歷史記錄');
+    });
+    document.getElementById('notifyResetBtn').addEventListener('click', resetNotifyLogs);
+    document.getElementById('notifyClearHeaderFiltersBtn').addEventListener('click', () => {
+      if (window.resetUnifiedTableFilters) window.resetUnifiedTableFilters('notifyLogs');
+    });
+
     (async function init() {
       setupMobileMenu();
+      // v03.06.07 需求2：統一表頭（選擇/操作固定；詳情自由文字不做多值篩選）
+      if (window.initUnifiedTableHeaders) {
+        window.initUnifiedTableHeaders('notifyLogsTable', {
+          key: 'notifyLogs',
+          cols: ['select', 'time', 'sub', 'rule', 'channel', 'status', 'detail', 'actions'],
+          fixedLeft: ['select'],
+          fixedRight: ['actions'],
+          noFilter: ['detail'],
+          clearBtnId: 'notifyClearHeaderFiltersBtn'
+        });
+      }
       await loadConfig();
       startClock();
       await loadSubs();

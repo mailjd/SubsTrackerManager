@@ -110,7 +110,7 @@
     </div>
   </nav>
 
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div data-app-content class="app-content-shell px-4 sm:px-6 lg:px-8 py-8">
     <!-- 页面头部（与通知历史的 h2 + subtitle 模式一致） -->
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
       <div>
@@ -184,6 +184,10 @@
     </div>
 
     <!-- 主表格（唯讀） -->
+    <div class="flex items-center justify-between gap-3 mb-2 px-1">
+      <div class="text-xs text-gray-400">表頭可拖動重排、雙擊排序、箭頭下拉多值篩選（作用於當前頁）</div>
+      <button id="historyClearHeaderFiltersBtn" type="button" class="hidden text-sm text-amber-700 hover:text-amber-900 font-medium"><i class="fas fa-filter mr-1"></i>清除全部篩選</button>
+    </div>
     <div class="bg-white rounded-lg shadow-md overflow-hidden">
       <div class="overflow-x-auto">
         <table id="historyTable" class="min-w-full divide-y divide-gray-200 text-sm">
@@ -579,6 +583,16 @@
     // ─── 啟動 ───
     setupMobileMenu();
     showSystemTime();
+    // v03.06.07 需求2：統一表頭（拖動/雙擊排序/多值篩選/欄寬，持久化）
+    if (window.initUnifiedTableHeaders) {
+      window.initUnifiedTableHeaders('historyTable', {
+        key: 'subscriptionHistory',
+        cols: ['date', 'name', 'type', 'account', 'users', 'amount', 'period', 'expiry', 'event'],
+        clearBtnId: 'historyClearHeaderFiltersBtn'
+      });
+      var historyClearBtn = document.getElementById('historyClearHeaderFiltersBtn');
+      if (historyClearBtn) historyClearBtn.addEventListener('click', function () { window.resetUnifiedTableFilters('subscriptionHistory'); });
+    }
     loadHistory();
   </script>
 </body>

@@ -1,5 +1,6 @@
 name: Deploy
 
+# v03.06.07：停用 push 自動部署（與 main 已停用版本同步），只保留手動觸發。
 on:
   workflow_dispatch:
 

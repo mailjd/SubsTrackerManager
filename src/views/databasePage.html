@@ -177,7 +177,7 @@
               <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Database · 基礎資料庫</h1>
               <span class="inline-flex items-center rounded-full bg-gray-50 text-indigo-700 px-2.5 py-1 text-xs font-semibold">Menu Options</span>
             </div>
-            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">統一管理訂閱名稱、會員級別、使用人、訂閱類型與分類標籤，與訂閱記錄頁「管理菜單」共用同一份資料。普通 Admin 即可新增、改名、刪除與排序，不需進入 SuperAdmin mode；改名或刪除只影響菜單選項，不會修改已有訂閱記錄。</p>
+            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">統一管理訂閱名稱、會員級別、使用人、訂閱類型與分類標籤，與訂閱記錄頁「管理菜單」共用同一份資料。普通 Admin 即可新增、編輯、刪除，不需進入 SuperAdmin mode；編輯或刪除只影響菜單選項，不會修改已有訂閱記錄。全部類別不顯示操作欄；選擇個別類別顯示操作欄（編輯/刪除）。兩種視圖均可雙擊單格編輯（空值刪除、異動確認保存）或進入批量編輯模式統一保存。</p>
           </div>
         </div>
       </section>
@@ -205,6 +205,15 @@
             </button>
             <button id="basicMenuImportBtn" type="button" class="inline-flex items-center justify-center border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
               <i class="fas fa-file-import mr-2"></i>導入
+            </button>
+            <button id="basicBatchEditBtn" type="button" class="inline-flex items-center justify-center border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-edit mr-2"></i>批量編輯
+            </button>
+            <button id="basicBatchSaveBtn" type="button" class="hidden inline-flex items-center justify-center bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-save mr-2"></i>統一保存
+            </button>
+            <button id="basicBatchCancelBtn" type="button" class="hidden inline-flex items-center justify-center border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+              <i class="fas fa-undo mr-2"></i>取消批量編輯
             </button>
           </div>
           <div class="relative flex-1 min-w-0">
@@ -239,6 +248,7 @@
           <table id="basicMenuTable" class="w-full divide-y divide-gray-200 db-basic-grid-table">
             <thead class="bg-gray-50">
               <tr>
+                <th data-basic-col="seq" class="px-3 py-3 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">序號</th>
                 <th data-basic-col="users" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">使用人</th>
                 <th data-basic-col="subscriptionNames" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">訂閱名稱</th>
                 <th data-basic-col="memberLevels" draggable="true" class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">會員級別</th>
@@ -249,7 +259,7 @@
               </tr>
             </thead>
             <tbody id="basicMenuBody" class="divide-y divide-gray-200">
-              <tr><td colspan="7" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>
+              <tr><td colspan="8" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>
             </tbody>
           </table>
         </div>
@@ -804,6 +814,9 @@
     let basicMenuItems = [];
     let basicMenuLoaded = false;
     let basicMenuBusy = false;
+    // v03.06.07 需求5：批量編輯模式（全部/個別類別視圖均適用）
+    let basicBatchEditMode = false;
+    let basicBatchEditModeGroup = 'all';
 
     function basicMenuGroupLabel(group) {
       const found = BASIC_MENU_GROUPS.find((item) => item.key === group);
@@ -815,21 +828,23 @@
     const BASIC_TABLE_STATE_KEY = 'databaseBasicTableStateV2';
     // Batch G：五組並排欄（使用人|訂閱名稱|會員級別|訂閱類型|分類標籤|最後修改時間|操作）
     const BASIC_TABLE_COLS = [
+      { id: 'seq', label: '序號', width: 64 },
       { id: 'users', label: '使用人', width: 150 },
       { id: 'subscriptionNames', label: '訂閱名稱', width: 200 },
       { id: 'memberLevels', label: '會員級別', width: 150 },
       { id: 'subscriptionTypes', label: '訂閱類型', width: 150 },
       { id: 'categories', label: '分類標籤', width: 150 },
       { id: 'updatedAt', label: '最後修改時間', width: 190 },
-      { id: 'actions', label: '操作', width: 300 }
+      { id: 'actions', label: '操作', width: 170 }
     ];
-    const BASIC_DATA_COLS = BASIC_TABLE_COLS.filter((c) => c.id !== 'actions').map((c) => c.id);
+    // seq 序號欄固定最左、跟隨顯示行序自動編號，不參與拖動重排/排序/篩選（合理例外）。
+    const BASIC_DATA_COLS = BASIC_TABLE_COLS.filter((c) => c.id !== 'actions' && c.id !== 'seq').map((c) => c.id);
     const BASIC_COL_DEF = Object.fromEntries(BASIC_TABLE_COLS.map((c) => [c.id, c]));
     let basicActiveSortCol = '';
     let basicDragCol = '';
     function defaultBasicTableState() {
       return {
-        order: [...BASIC_DATA_COLS, 'actions'],
+        order: ['seq', ...BASIC_DATA_COLS, 'actions'],
         widths: Object.fromEntries(BASIC_TABLE_COLS.map((c) => [c.id, c.width])),
         sort: { column: null, direction: 'none' },
         filters: {}
@@ -846,7 +861,7 @@
       const widths = { ...d.widths };
       if (raw && raw.widths) BASIC_TABLE_COLS.forEach((c) => {
         const n = Number(raw.widths[c.id]);
-        if (Number.isFinite(n)) widths[c.id] = Math.max(70, Math.min(700, n));
+        if (Number.isFinite(n)) widths[c.id] = Math.max(48, Math.min(700, n));
       });
       const sortColumn = raw && raw.sort && BASIC_DATA_COLS.includes(raw.sort.column) ? raw.sort.column : null;
       const direction = raw && raw.sort && ['asc', 'desc'].includes(raw.sort.direction) ? raw.sort.direction : 'none';
@@ -856,7 +871,7 @@
           if (BASIC_DATA_COLS.includes(col) && Array.isArray(values)) filters[col] = values.map((v) => String(v));
         });
       }
-      return { order: [...dataOrder, 'actions'], widths, sort: { column: direction === 'none' ? null : sortColumn, direction }, filters };
+      return { order: ['seq', ...dataOrder, 'actions'], widths, sort: { column: direction === 'none' ? null : sortColumn, direction }, filters };
     }
     function loadBasicTableState() {
       try { return normalizeBasicTableState(JSON.parse(localStorage.getItem(BASIC_TABLE_STATE_KEY) || 'null')); }
@@ -869,26 +884,53 @@
     function hasBasicHeaderFilter(col) {
       return Object.prototype.hasOwnProperty.call(basicTableState.filters, col);
     }
-    // 篩選值與顯示一致：組別欄只在所屬組別顯示選項名，其餘組別欄為空；時間用顯示字串。
-    function basicFilterValue(item, col, groupIndexValue) {
-      if (col === 'updatedAt') return item.updatedAt ? formatTime(item.updatedAt) : '—';
-      return item.group === col ? String(item.value || '') : '';
+    // ── 顯示模型（Mile 參考圖）：五組選項各自成欄、按各組順序逐行並排（zip by index），
+    // 行數 = 最長組長度，短組尾部先空白；唔係每選項一行只填一欄。
+    // 最後修改時間為行級：取該行各格 updatedAt 最新者。
+    // 排序/表頭篩選/搜尋均為行級（同一般表格一致）：排序按該欄值排整行（空值永遠排尾），
+    // 篩選按該欄值選行，搜尋命中任一格即顯示整行。
+    function formatBasicSeq(n) {
+      return String(n).padStart(3, '0');
     }
-    function basicGroupIndexMap() {
-      const index = new Map();
-      const size = new Map();
-      basicMenuItems.forEach((item) => {
-        const i = size.get(item.group) || 0;
-        index.set(item.group + '\u0000' + item.value, i);
-        size.set(item.group, i + 1);
-      });
-      return index;
+    function basicZipRows(items) {
+      const lists = BASIC_MENU_GROUPS.map((g) => items.filter((item) => item.group === g.key));
+      const max = Math.max(0, ...lists.map((list) => list.length));
+      const rows = [];
+      for (let i = 0; i < max; i++) {
+        const cells = {};
+        let updatedAt = null;
+        BASIC_MENU_GROUPS.forEach((g, gi) => {
+          const item = lists[gi][i] || null;
+          cells[g.key] = item;
+          if (item && item.updatedAt && (!updatedAt || Date.parse(item.updatedAt) > Date.parse(updatedAt))) {
+            updatedAt = item.updatedAt;
+          }
+        });
+        rows.push({ cells, updatedAt });
+      }
+      return rows;
+    }
+    // 全部類別 = zip 五欄；個別類別 = 該組逐項成行（單欄聚焦 + 操作欄）
+    function basicDisplayRows(filterGroup) {
+      if (filterGroup === 'all') return basicZipRows(basicMenuItems);
+      return basicMenuItems
+        .filter((item) => item.group === filterGroup)
+        .map((item) => ({ cells: { [filterGroup]: item }, updatedAt: item.updatedAt || null }));
+    }
+    function basicCurrentFilterGroup() {
+      const el = document.getElementById('basicMenuGroupFilter');
+      return el ? el.value : 'all';
+    }
+    // 行級篩選/排序值：組別欄取該格選項名（組尾空白為 ''）；時間用顯示字串。
+    function basicRowFilterValue(row, col) {
+      if (col === 'updatedAt') return row.updatedAt ? formatTime(row.updatedAt) : '—';
+      const item = row.cells[col];
+      return item ? String(item.value || '') : '';
     }
     function basicFacetValues(col) {
-      const groupIndex = basicGroupIndexMap();
       const counts = new Map();
-      basicMenuItems.forEach((item) => {
-        const value = basicFilterValue(item, col, groupIndex.get(item.group + '\u0000' + item.value) || 0);
+      basicDisplayRows(basicCurrentFilterGroup()).forEach((row) => {
+        const value = basicRowFilterValue(row, col);
         counts.set(value, (counts.get(value) || 0) + 1);
       });
       return [...counts.entries()]
@@ -896,12 +938,16 @@
         .sort((a, b) => ((a.value === '') - (b.value === '')) ||
           a.value.localeCompare(b.value, 'zh-Hans-CN', { numeric: true }));
     }
-    function compareBasicTableValues(a, b, col, groupIndex) {
-      if (col === 'updatedAt') return (Date.parse(a.updatedAt || '') || 0) - (Date.parse(b.updatedAt || '') || 0);
-      const av = basicFilterValue(a, col, 0);
-      const bv = basicFilterValue(b, col, 0);
-      // 組別欄排序：該組選項在前依名稱排序，其餘組別（空欄）排後。
-      return ((av === '') - (bv === '')) || av.localeCompare(bv, 'zh-Hans-CN', { numeric: true });
+    function compareBasicRows(a, b, col, direction) {
+      const dir = direction === 'desc' ? -1 : 1;
+      if (col === 'updatedAt') {
+        return ((Date.parse(a.updatedAt || '') || 0) - (Date.parse(b.updatedAt || '') || 0)) * dir;
+      }
+      const av = basicRowFilterValue(a, col);
+      const bv = basicRowFilterValue(b, col);
+      // 空值（組尾空白）永遠排尾，唔受升/降序影響
+      if ((av === '') !== (bv === '')) return av === '' ? 1 : -1;
+      return av.localeCompare(bv, 'zh-Hans-CN', { numeric: true }) * dir;
     }
     function ensureBasicHeaders() {
       document.querySelectorAll('#basicMenuTable thead th[data-basic-col]').forEach((th) => {
@@ -916,6 +962,7 @@
           label.textContent = def.label;
           th.textContent = '';
           th.appendChild(label);
+          if (col === 'seq') th.title = '序號跟隨顯示行序自動計算（篩選/排序後重新編號）';
           if (BASIC_DATA_COLS.includes(col)) {
             th.title = '拖動調整欄位順序；雙擊自動排序；點擊右側箭頭設置排序與篩選';
             const btn = document.createElement('button');
@@ -957,6 +1004,15 @@
       [...(table.tBodies[0] ? table.tBodies[0].rows : [])].forEach((tr) => {
         const map = Object.fromEntries([...tr.cells].map((c) => [c.dataset.basicCol, c]));
         basicTableState.order.forEach((id) => { if (map[id]) tr.appendChild(map[id]); });
+      });
+      // v03.06.07 需求5：全部類別不顯示操作欄；個別類別只顯示該類別欄+序號/最後修改/操作
+      const filterEl = document.getElementById('basicMenuGroupFilter');
+      const filterGroup = filterEl ? filterEl.value : 'all';
+      const visibleCols = new Set(filterGroup === 'all'
+        ? ['seq', ...BASIC_DATA_COLS]
+        : ['seq', filterGroup, 'updatedAt', 'actions']);
+      table.querySelectorAll('th[data-basic-col], td[data-basic-col]').forEach((el) => {
+        el.style.display = visibleCols.has(el.dataset.basicCol) ? '' : 'none';
       });
       const desktop = window.innerWidth > 768;
       basicTableState.order.forEach((id) => {
@@ -1153,7 +1209,7 @@
           const rect = th.getBoundingClientRect();
           if (event.clientX > rect.left + rect.width / 2) idx += 1;
           dataOrder.splice(Math.max(0, idx), 0, basicDragCol);
-          basicTableState.order = [...dataOrder, 'actions'];
+          basicTableState.order = ['seq', ...dataOrder, 'actions'];
           saveBasicTableState();
           applyBasicLayout();
           ensureBasicHeaders();
@@ -1174,7 +1230,7 @@
         const startX = event.clientX;
         const start = Number(basicTableState.widths[col] || BASIC_COL_DEF[col].width);
         const move = (ev) => {
-          basicTableState.widths[col] = Math.max(70, Math.min(700, start + ev.clientX - startX));
+          basicTableState.widths[col] = Math.max(48, Math.min(700, start + ev.clientX - startX));
           applyBasicLayout();
         };
         const up = () => {
@@ -1237,62 +1293,74 @@
         resetBtn.disabled = filterGroup === 'all' || basicMenuBusy;
         resetBtn.title = filterGroup === 'all' ? '請先選擇要重置的類別' : '重置「' + basicMenuGroupLabel(filterGroup) + '」為預設值';
       }
-      // 組內序號以完整組內順序計算，不受搜尋/篩選影響。
-      const groupIndex = new Map();
-      const groupSize = new Map();
-      basicMenuItems.forEach((item) => {
-        const index = groupSize.get(item.group) || 0;
-        groupIndex.set(item.group + '\u0000' + item.value, index);
-        groupSize.set(item.group, index + 1);
-      });
-      let visible = basicMenuItems.filter((item) => {
-        if (filterGroup !== 'all' && item.group !== filterGroup) return false;
-        const idx = groupIndex.get(item.group + '\u0000' + item.value) || 0;
+      // zip 顯示行（全部類別五欄並排 / 個別類別單欄）；篩選/搜尋/排序均行級
+      let visibleRows = basicDisplayRows(filterGroup).filter((row) => {
         for (const [col, selected] of Object.entries(basicTableState.filters)) {
-          if (Array.isArray(selected) && !selected.includes(basicFilterValue(item, col, idx))) return false;
+          if (Array.isArray(selected) && !selected.includes(basicRowFilterValue(row, col))) return false;
         }
         if (!keyword) return true;
-        return item.value.toLowerCase().includes(keyword) ||
-          basicMenuGroupLabel(item.group).toLowerCase().includes(keyword);
+        return BASIC_MENU_GROUPS.some((g) => {
+          const item = row.cells[g.key];
+          return item && (item.value.toLowerCase().includes(keyword) ||
+            g.label.toLowerCase().includes(keyword));
+        });
       });
       if (basicTableState.sort.column && basicTableState.sort.direction !== 'none') {
         const sortCol = basicTableState.sort.column;
-        const dir = basicTableState.sort.direction === 'desc' ? -1 : 1;
-        visible = visible.slice().sort((a, b) => compareBasicTableValues(a, b, sortCol, groupIndex) * dir);
+        const direction = basicTableState.sort.direction;
+        visibleRows = visibleRows.slice().sort((a, b) => compareBasicRows(a, b, sortCol, direction));
       }
+      const visibleItemCount = visibleRows.reduce((sum, row) =>
+        sum + BASIC_MENU_GROUPS.filter((g) => row.cells[g.key]).length, 0);
       if (summary) {
         summary.textContent = '共 ' + basicMenuItems.length + ' 項' +
-          (visible.length !== basicMenuItems.length ? '，目前顯示 ' + visible.length + ' 項' : '');
+          (visibleItemCount !== basicMenuItems.length ? '，目前顯示 ' + visibleItemCount + ' 項' : '');
       }
       ensureBasicHeaders();
       updateBasicFilterUi();
-      if (!visible.length) {
-        body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-gray-500">' +
+      updateBasicBatchUi();
+      if (!visibleRows.length) {
+        body.innerHTML = '<tr><td colspan="8" class="px-5 py-10 text-center text-gray-500">' +
           (basicMenuItems.length ? '沒有符合篩選或搜尋條件的項目' : '尚無基礎資料，可在上方新增') + '</td></tr>';
         applyBasicLayout();
         return;
       }
-      body.innerHTML = visible.map((item) => {
-        const index = groupIndex.get(item.group + '\u0000' + item.value) || 0;
-        const size = groupSize.get(item.group) || 1;
-        const encodedGroup = escapeHtml(encodeURIComponent(item.group));
-        const encodedValue = escapeHtml(encodeURIComponent(item.value));
-        const actionBtn = (action, label, icon, extraClass, disabled) =>
-          '<button type="button" class="basic-menu-action ' + extraClass + ' disabled:opacity-40 disabled:cursor-not-allowed" data-basic-action="' + action +
-          '" data-basic-group="' + encodedGroup + '" data-basic-value="' + encodedValue + '"' + (disabled ? ' disabled' : '') +
-          '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>';
-        const groupCells = BASIC_MENU_GROUPS.map((g) =>
-          '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="px-4 py-3 text-sm break-all ' +
-          (item.group === g.key ? 'font-medium text-gray-900' : 'text-gray-300') + '">' +
-          (item.group === g.key ? escapeHtml(item.value) : '') + '</td>').join('');
-        return '<tr class="hover:bg-gray-50">' + groupCells +
-          '<td data-basic-col="updatedAt" data-label="最後修改時間" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatBasicMenuUpdatedAt(item.updatedAt)) + '</td>' +
-          '<td data-basic-col="actions" data-label="操作" class="px-4 py-3 text-sm text-right whitespace-nowrap">' +
-            actionBtn('move-up', '上移', 'fa-arrow-up', 'text-gray-600 hover:text-gray-900 mr-3', basicMenuBusy || index === 0) +
-            actionBtn('move-down', '下移', 'fa-arrow-down', 'text-gray-600 hover:text-gray-900 mr-3', basicMenuBusy || index >= size - 1) +
-            actionBtn('rename', '改名', 'fa-edit', 'text-indigo-600 hover:text-indigo-800 mr-3', basicMenuBusy) +
-            actionBtn('delete', '刪除', 'fa-trash', 'text-red-600 hover:text-red-800', basicMenuBusy) +
-          '</td></tr>';
+      body.innerHTML = visibleRows.map((row, rowIndex) => {
+        const groupCells = BASIC_MENU_GROUPS.map((g) => {
+          const item = row.cells[g.key];
+          if (!item) {
+            // 組尾空白格不可編輯（新增請用上方新增欄），避免誤把空格當新增入口
+            return '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="px-4 py-3 text-sm break-all text-gray-300"></td>';
+          }
+          const encodedGroup = escapeHtml(encodeURIComponent(item.group));
+          const encodedValue = escapeHtml(encodeURIComponent(item.value));
+          const cellAttrs = ' data-basic-value-cell="1" data-basic-group="' + encodedGroup + '" data-basic-value="' + encodedValue + '"';
+          if (basicBatchEditMode) {
+            return '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="px-2 py-2 text-sm"' + cellAttrs + '>' +
+              '<input type="text" maxlength="120" class="basic-batch-input w-full px-2 py-1.5 border border-indigo-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200" data-basic-group="' + encodedGroup + '" data-basic-old-value="' + encodedValue + '" value="' + escapeHtml(item.value) + '" aria-label="編輯' + g.label + '（清空刪除）"></td>';
+          }
+          return '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="basic-value-cell px-4 py-3 text-sm break-all font-medium text-gray-900 cursor-pointer" title="雙擊編輯（空值刪除，異動確認後保存）"' + cellAttrs + '>' +
+            escapeHtml(item.value) + '</td>';
+        }).join('');
+        // 序號 3 字元（001、002……999，超過自然 1000+）；全部類別不顯示操作欄
+        const seqCell = '<td data-basic-col="seq" data-label="序號" class="px-3 py-3 text-sm text-center text-gray-500 tabular-nums">' + formatBasicSeq(rowIndex + 1) + '</td>';
+        let actionsCell = '';
+        if (filterGroup !== 'all') {
+          const item = row.cells[filterGroup];
+          const encodedGroup = escapeHtml(encodeURIComponent(item.group));
+          const encodedValue = escapeHtml(encodeURIComponent(item.value));
+          const actionBtn = (action, label, icon, extraClass, disabled) =>
+            '<button type="button" class="basic-menu-action ' + extraClass + ' disabled:opacity-40 disabled:cursor-not-allowed" data-basic-action="' + action +
+            '" data-basic-group="' + encodedGroup + '" data-basic-value="' + encodedValue + '"' + (disabled ? ' disabled' : '') +
+            '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>';
+          actionsCell = '<td data-basic-col="actions" data-label="操作" class="px-4 py-3 text-sm text-right whitespace-nowrap">' +
+            actionBtn('edit', '編輯', 'fa-edit', 'text-indigo-600 hover:text-indigo-800 mr-3', basicMenuBusy || basicBatchEditMode) +
+            actionBtn('delete', '刪除', 'fa-trash', 'text-red-600 hover:text-red-800', basicMenuBusy || basicBatchEditMode) +
+          '</td>';
+        }
+        return '<tr class="hover:bg-gray-50">' + seqCell + groupCells +
+          '<td data-basic-col="updatedAt" data-label="最後修改時間" class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatBasicMenuUpdatedAt(row.updatedAt)) + '</td>' +
+          actionsCell + '</tr>';
       }).join('');
       applyBasicLayout();
     }
@@ -1306,7 +1374,7 @@
     async function loadBasicMenuOptions() {
       const body = document.getElementById('basicMenuBody');
       if (body && !basicMenuLoaded) {
-        body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="px-5 py-10 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>正在載入...</td></tr>';
       }
       try {
         const data = await api('/api/menu-options');
@@ -1314,7 +1382,7 @@
       } catch (error) {
         basicMenuLoaded = false;
         if (body) {
-          body.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
+          body.innerHTML = '<tr><td colspan="8" class="px-5 py-10 text-center text-red-600">' + escapeHtml(error.message) + '</td></tr>';
         }
         const summary = document.getElementById('basicMenuSummary');
         if (summary) summary.textContent = '載入失敗';
@@ -1383,6 +1451,136 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ group, name })
       }), '已刪除「' + name + '」');
+    }
+
+    // ── v03.06.07 需求5：雙擊單格編輯 + 批量編輯（全部/個別類別均適用）──
+    // 純邏輯：單格異動判定（無異動回 null；空值 = 刪除）
+    function basicInlineChange(group, oldName, rawNewName) {
+      const newName = String(rawNewName == null ? '' : rawNewName).trim();
+      if (!oldName || newName === oldName) return null;
+      return { group, oldName, newName, action: newName ? 'rename' : 'delete' };
+    }
+    // 純邏輯：彙總批量異動（entries: [{group, oldName, newName}]）→ 依組分批 + 摘要行
+    function collectBasicBatchChanges(entries) {
+      const byGroup = {};
+      const summary = [];
+      (Array.isArray(entries) ? entries : []).forEach((entry) => {
+        const change = basicInlineChange(entry.group, entry.oldName, entry.newName);
+        if (!change) return;
+        if (!byGroup[change.group]) byGroup[change.group] = [];
+        byGroup[change.group].push({ oldName: change.oldName, newName: change.newName });
+        summary.push(basicMenuGroupLabel(change.group) + '：「' + change.oldName + '」' +
+          (change.action === 'delete' ? ' → 刪除' : ' → 「' + change.newName + '」'));
+      });
+      return { byGroup, summary, total: summary.length };
+    }
+    function updateBasicBatchUi() {
+      const editBtn = document.getElementById('basicBatchEditBtn');
+      const saveBtn = document.getElementById('basicBatchSaveBtn');
+      const cancelBtn = document.getElementById('basicBatchCancelBtn');
+      if (editBtn) editBtn.classList.toggle('hidden', basicBatchEditMode);
+      if (saveBtn) saveBtn.classList.toggle('hidden', !basicBatchEditMode);
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !basicBatchEditMode);
+    }
+    function setBasicBatchEditMode(on) {
+      basicBatchEditMode = !!on;
+      const filterEl = document.getElementById('basicMenuGroupFilter');
+      basicBatchEditModeGroup = filterEl ? filterEl.value : 'all';
+      renderBasicMenuItems();
+      if (basicBatchEditMode) {
+        const first = document.querySelector('#basicMenuBody .basic-batch-input');
+        if (first) first.focus();
+      }
+    }
+    function basicBatchInputEntries() {
+      return [...document.querySelectorAll('#basicMenuBody .basic-batch-input')].map((input) => ({
+        group: decodeURIComponent(input.dataset.basicGroup || ''),
+        oldName: decodeURIComponent(input.dataset.basicOldValue || ''),
+        newName: input.value
+      }));
+    }
+    async function saveBasicBatchEdits() {
+      const { byGroup, summary, total } = collectBasicBatchChanges(basicBatchInputEntries());
+      if (!total) { showToast('沒有異動', 'error'); return; }
+      if (!confirm('確定統一保存以下 ' + total + ' 項異動嗎？\n' + summary.join('\n') +
+        '\n已有訂閱記錄不會被修改。')) return;
+      if (basicMenuBusy) return;
+      basicMenuBusy = true;
+      const failures = [];
+      let lastData = null;
+      try {
+        for (const [group, changes] of Object.entries(byGroup)) {
+          const data = await api('/api/menu-options/batch-edit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ group, changes })
+          });
+          lastData = data;
+          (data.failures || []).forEach((f) => failures.push(
+            basicMenuGroupLabel(group) + '「' + f.oldName + '」：' + f.reason));
+        }
+      } catch (error) {
+        failures.push(error.message);
+      } finally {
+        basicMenuBusy = false;
+        basicBatchEditMode = false;
+        if (lastData && (Array.isArray(lastData.items) || lastData.menus)) applyBasicMenuData(lastData);
+        else await loadBasicMenuOptions();
+      }
+      if (failures.length) showToast('批量保存完成，失敗 ' + failures.length + ' 項：' + failures.join('；'), 'error');
+      else showToast('已統一保存 ' + total + ' 項異動', 'success');
+    }
+    // 雙擊/「編輯」按鈕：單格就地編輯，退出時如有異動先確認再保存，取消還原
+    function beginBasicInlineEdit(td) {
+      if (!td || basicMenuBusy || basicBatchEditMode) return;
+      if (td.querySelector('input.basic-inline-input')) return;
+      const group = decodeURIComponent(td.dataset.basicGroup || '');
+      const oldName = decodeURIComponent(td.dataset.basicValue || '');
+      if (!group || !oldName) return;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 120;
+      input.className = 'basic-inline-input w-full px-2 py-1.5 border border-indigo-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200';
+      input.value = oldName;
+      input.setAttribute('aria-label', '編輯' + basicMenuGroupLabel(group) + '（清空刪除）');
+      td.textContent = '';
+      td.appendChild(input);
+      input.focus();
+      input.select();
+      let finished = false;
+      const finish = async (commit) => {
+        if (finished) return;
+        finished = true;
+        const change = commit ? basicInlineChange(group, oldName, input.value) : null;
+        if (!change) { renderBasicMenuItems(); return; }
+        const label = basicMenuGroupLabel(group);
+        const message = change.action === 'delete'
+          ? '確定刪除「' + label + '」的「' + oldName + '」嗎？（空值刪除）\n已有訂閱記錄不會被刪除或修改。'
+          : '確定將「' + label + '」的「' + oldName + '」改為「' + change.newName + '」嗎？\n已有訂閱記錄不會被修改。';
+        if (!confirm(message)) { renderBasicMenuItems(); return; }
+        const ok = await basicMenuWrite(() => api('/api/menu-options/batch-edit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ group, changes: [{ oldName, newName: change.newName }] })
+        }), change.action === 'delete' ? '已刪除「' + oldName + '」' : '已改為「' + change.newName + '」');
+        if (!ok) renderBasicMenuItems();
+      };
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+        else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+        event.stopPropagation();
+      });
+      input.addEventListener('blur', () => finish(true));
+      input.addEventListener('click', (event) => event.stopPropagation());
+      input.addEventListener('dblclick', (event) => event.stopPropagation());
+    }
+    function beginBasicEditByGroupValue(group, value) {
+      const cells = [...document.querySelectorAll('#basicMenuBody td.basic-value-cell')];
+      const td = cells.find((cell) =>
+        decodeURIComponent(cell.dataset.basicGroup || '') === group &&
+        decodeURIComponent(cell.dataset.basicValue || '') === value);
+      if (td) beginBasicInlineEdit(td);
+      else renameBasicMenuOption(group, value);
     }
 
     async function moveBasicMenuOption(group, name, direction) {
@@ -2502,6 +2700,15 @@
       });
     });
     document.getElementById('basicMenuGroupFilter').addEventListener('change', (event) => {
+      if (basicBatchEditMode) {
+        const { total } = collectBasicBatchChanges(basicBatchInputEntries());
+        if (total && !confirm('批量編輯有 ' + total + ' 項未保存異動，切換類別將放棄這些異動。確定？')) {
+          event.target.value = basicBatchEditModeGroup;
+          return;
+        }
+        basicBatchEditMode = false;
+      }
+      basicBatchEditModeGroup = event.target.value;
       if (event.target.value !== 'all') document.getElementById('basicMenuAddGroup').value = event.target.value;
       renderBasicMenuItems();
     });
@@ -2525,15 +2732,20 @@
     document.getElementById('exportAccountsBtn').addEventListener('click', exportAllAccounts);
     document.getElementById('basicClearHeaderFiltersBtn').addEventListener('click', clearAllBasicHeaderFilters);
     document.addEventListener('DOMContentLoaded', initBasicTableHeaders);
+    document.getElementById('basicBatchEditBtn').addEventListener('click', () => setBasicBatchEditMode(true));
+    document.getElementById('basicBatchSaveBtn').addEventListener('click', saveBasicBatchEdits);
+    document.getElementById('basicBatchCancelBtn').addEventListener('click', () => setBasicBatchEditMode(false));
+    document.getElementById('basicMenuBody').addEventListener('dblclick', (event) => {
+      const td = event.target.closest('td.basic-value-cell');
+      if (td) { event.preventDefault(); beginBasicInlineEdit(td); }
+    });
     document.getElementById('basicMenuBody').addEventListener('click', (event) => {
       const button = event.target.closest('.basic-menu-action');
       if (!button || button.disabled) return;
       const group = decodeURIComponent(button.dataset.basicGroup || '');
       const value = decodeURIComponent(button.dataset.basicValue || '');
-      if (button.dataset.basicAction === 'rename') renameBasicMenuOption(group, value);
+      if (button.dataset.basicAction === 'edit') beginBasicEditByGroupValue(group, value);
       else if (button.dataset.basicAction === 'delete') deleteBasicMenuOption(group, value);
-      else if (button.dataset.basicAction === 'move-up') moveBasicMenuOption(group, value, -1);
-      else if (button.dataset.basicAction === 'move-down') moveBasicMenuOption(group, value, 1);
     });
     document.getElementById('superAdminModeBtn').addEventListener('click', toggleSuperAdminMode);
     document.getElementById('superAdminForm').addEventListener('submit', unlockSuperAdmin);
@@ -2648,7 +2860,7 @@
   function effectiveValue(key,col){return edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)?edits[key][col]:baseValue(itemFor(key),col);}
   function stageValue(key,col,value){if(isReadOnly())return;const item=itemFor(key);if(!item||!DEF[col]?.editable)return;if(CHOICE_COLS[col]&&!CHOICE_COLS[col].includes(String(value??'').trim()))return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
   function updateActionState(){const ro=isReadOnly();const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=ro||!has;if(cancel)cancel.disabled=ro||!has;if(del)del.disabled=ro||selectedAccounts.size===0;[save,cancel,del].forEach(b=>{if(b)b.classList.toggle('opacity-50',!!b.disabled);});const clearSel=document.getElementById('clearAccountSelection');if(clearSel)clearSel.disabled=ro;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){all.disabled=ro;const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
-  function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=window.innerWidth>768;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`[data-col="${id}"]`).forEach(el=>{el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
+  function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=window.innerWidth>768;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`th[data-col="${id}"],td[data-col="${id}"]`).forEach(el=>{el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
   function ensureHeaders(){document.querySelectorAll('#accountsTable thead th[data-col]').forEach(th=>{const col=th.dataset.col,def=DEF[col];if(!def)return;if(th.dataset.enhanced!=='1'){th.dataset.enhanced='1';th.draggable=DATA_IDS.includes(col);const label=document.createElement('span');label.className='db-header-label';label.textContent=def.label;th.textContent='';th.appendChild(label);if(def.sortable){th.title='双击自动排序；点击右侧箭头设置排序与筛选';const btn=document.createElement('button');btn.type='button';btn.className='db-sort-btn';btn.dataset.col=col;btn.title='设置排序与筛选';btn.setAttribute('aria-label',def.label+' 排序与筛选设置');btn.innerHTML='<i class="fas fa-caret-down"></i>';th.appendChild(btn);}const grip=document.createElement('span');grip.className='db-resize-grip';grip.dataset.col=col;th.appendChild(grip);}const active=layout.sort?.column===col&&layout.sort.direction!=='none';const filtered=hasAccountHeaderFilter(col);th.classList.toggle('db-header-filtered',filtered);const btn=th.querySelector('.db-sort-btn');if(btn){btn.classList.toggle('active',!!active);btn.classList.toggle('filtered',filtered);btn.title=filtered?'设置排序与筛选（当前列已筛选）':'设置排序与筛选';btn.innerHTML=active?(layout.sort.direction==='asc'?'<i class="fas fa-sort-up"></i>':'<i class="fas fa-sort-down"></i>'):'<i class="fas fa-caret-down"></i>';}});}
   function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.toggle('db-cell-editable',!isReadOnly());td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else if(col==='status'){const v=value==='停用'?'停用':'生效';td.innerHTML='<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold '+(v==='停用'?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-700')+'">'+v+'</span>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
   function enhance(){ensureHeaders();applyLayout();enhanceRows();}

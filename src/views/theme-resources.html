@@ -402,3 +402,434 @@
     else init();
   })();
 </script>
+
+<style>
+  /* === v03.06.07 需求2：統一表頭功能（與訂閱記錄表頭一致） === */
+  .uth-sort-btn { float:right; margin-left:6px; padding:1px 5px; border:1px solid #dbe3ee; border-radius:5px; background:#fff; color:#64748b; font-size:11px; line-height:1.4; cursor:pointer; }
+  .uth-sort-btn:hover { color:#4f46e5; border-color:#c7d2fe; }
+  .uth-sort-btn.active { color:#4f46e5; border-color:#a5b4fc; background:#eef2ff; }
+  .uth-sort-btn.filtered { color:#b45309; border-color:#fcd34d; background:#fffbeb; }
+  .uth-resize-grip { position:absolute; top:0; right:-3px; width:7px; height:100%; cursor:col-resize; z-index:2; }
+  th.uth-th { position:relative; }
+  th.uth-dragging { opacity:.45; }
+  th.uth-header-filtered { box-shadow: inset 0 -2px 0 #f59e0b; }
+  .uth-menu { position:fixed; z-index:9999; width:290px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; background:#fff; border:1px solid #dbe3ee; border-radius:9px; box-shadow:0 12px 30px rgba(15,23,42,.18); padding:6px; }
+  .uth-menu > button { display:block; width:100%; text-align:left; padding:7px 9px; border-radius:6px; font-size:13px; color:#334155; background:none; border:none; cursor:pointer; }
+  .uth-menu > button:hover { background:#f3f4f6; }
+  .uth-filter { border-top:1px solid #e5e7eb; margin-top:5px; padding-top:7px; }
+  .uth-filter-search { width:100%; padding:7px 9px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; background:#fff; color:#111827; outline:none; box-sizing:border-box; }
+  .uth-filter-values { max-height:190px; overflow:auto; margin-top:6px; border:1px solid #e5e7eb; border-radius:6px; padding:4px; }
+  .uth-filter-value { display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:5px; font-size:12px; cursor:pointer; color:#334155; }
+  .uth-filter-value:hover { background:#f3f4f6; }
+  .uth-filter-count { margin-left:auto; color:#94a3b8; font-size:11px; }
+  .uth-filter-tools { display:flex; gap:5px; margin-top:6px; }
+  .uth-filter-tools button { flex:1; padding:6px 7px; text-align:center; font-size:12px; border:1px solid #dbe3ee; border-radius:6px; background:#fff; cursor:pointer; color:#334155; }
+  .uth-filter-actions { display:flex; gap:6px; margin-top:7px; }
+  .uth-filter-actions button { flex:1; text-align:center; padding:7px; border-radius:6px; font-size:13px; cursor:pointer; }
+  .uth-filter-cancel { border:1px solid #dbe3ee; background:#fff; color:#334155; }
+  .uth-filter-apply { border:1px solid #6366f1; background:#6366f1; color:#fff; }
+  html.dark .uth-sort-btn { background:#1f2937; border-color:#475569; color:#cbd5e1; }
+  html.dark .uth-menu { background:#1f2937; border-color:#475569; }
+  html.dark .uth-menu > button { color:#e5e7eb; }
+  html.dark .uth-menu > button:hover { background:#273449; }
+  html.dark .uth-filter { border-top-color:#475569; }
+  html.dark .uth-filter-search { background:#111827; color:#f9fafb; border-color:#475569; }
+  html.dark .uth-filter-values { border-color:#475569; }
+  html.dark .uth-filter-value { color:#e5e7eb; }
+  html.dark .uth-filter-value:hover { background:#273449; }
+  html.dark .uth-filter-tools button, html.dark .uth-filter-cancel { background:#1f2937; border-color:#475569; color:#e5e7eb; }
+</style>
+<script>
+  /* === v03.06.07 需求2：統一表頭引擎 ===
+     與訂閱記錄表頭一致：拖動重排欄位、雙擊表頭排序、表頭箭頭下拉
+     （升序/降序/清除排序 + 多值篩選：搜尋/全選/全不選/清除/套用）、
+     拖動欄邊緣調寬。欄序/欄寬/排序/篩選存 localStorage（每表獨立 key）。
+     作用於已渲染 DOM 行（客戶端）；分頁表只作用於當前頁已載入行。
+     fixedLeft/fixedRight 欄固定不拖不排不篩（如選擇/操作欄）；
+     noFilter 欄可拖可排但不提供多值篩選（如自由文字詳情欄）。 */
+  (function () {
+    var registry = {};
+    function loadState(key, cols) {
+      var fallback = { order: cols.slice(), widths: {}, sort: { col: null, dir: 'none' }, filters: {} };
+      try {
+        var raw = JSON.parse(localStorage.getItem('unifiedTable:' + key) || 'null');
+        if (!raw) return fallback;
+        var order = [];
+        (Array.isArray(raw.order) ? raw.order : []).forEach(function (id) {
+          if (cols.includes(id) && !order.includes(id)) order.push(id);
+        });
+        cols.forEach(function (id) { if (!order.includes(id)) order.push(id); });
+        var widths = {};
+        if (raw.widths) cols.forEach(function (id) {
+          var n = Number(raw.widths[id]);
+          if (Number.isFinite(n)) widths[id] = Math.max(56, Math.min(800, n));
+        });
+        var sort = raw.sort && cols.includes(raw.sort.col) && ['asc', 'desc'].includes(raw.sort.dir)
+          ? { col: raw.sort.col, dir: raw.sort.dir } : { col: null, dir: 'none' };
+        var filters = {};
+        if (raw.filters && typeof raw.filters === 'object') {
+          Object.entries(raw.filters).forEach(function (entry) {
+            if (cols.includes(entry[0]) && Array.isArray(entry[1])) filters[entry[0]] = entry[1].map(String);
+          });
+        }
+        return { order: order, widths: widths, sort: sort, filters: filters };
+      } catch (e) { return fallback; }
+    }
+
+    window.initUnifiedTableHeaders = function (table, opts) {
+      if (typeof table === 'string') table = document.getElementById(table);
+      if (!table || !table.tHead || !table.tHead.rows[0]) return null;
+      opts = opts || {};
+      var key = opts.key || table.id || 'table';
+      if (registry[key]) { registry[key].apply(); return registry[key]; }
+      var headRow = table.tHead.rows[0];
+      var cols = [];
+      var labels = {};
+      [...headRow.cells].forEach(function (th, i) {
+        var id = (opts.cols && opts.cols[i]) || th.dataset.ucol || ('c' + i);
+        th.dataset.ucol = id;
+        cols.push(id);
+        labels[id] = th.textContent.trim();
+      });
+      var fixedLeft = (opts.fixedLeft || []).filter(function (id) { return cols.includes(id); });
+      var fixedRight = (opts.fixedRight || []).filter(function (id) { return cols.includes(id) && !fixedLeft.includes(id); });
+      var fixed = new Set(fixedLeft.concat(fixedRight));
+      var noFilter = new Set(opts.noFilter || []);
+      var state = loadState(key, cols);
+      var dragCol = '';
+      var activeCol = '';
+
+      function save() {
+        try { localStorage.setItem('unifiedTable:' + key, JSON.stringify(state)); } catch (e) {}
+      }
+      function orderedCols() {
+        var mid = state.order.filter(function (id) { return !fixed.has(id); });
+        return fixedLeft.concat(mid, fixedRight);
+      }
+      function cellValue(td) {
+        if (!td) return '';
+        if (td.dataset && td.dataset.uvalue != null) return td.dataset.uvalue;
+        return td.textContent.replace(/\s+/g, ' ').trim();
+      }
+      function dataRows() {
+        var tbody = table.tBodies[0];
+        if (!tbody) return [];
+        return [...tbody.rows].filter(function (tr) {
+          return tr.cells.length === cols.length && ![...tr.cells].some(function (td) { return td.colSpan > 1; });
+        });
+      }
+      function tagCells() {
+        dataRows().forEach(function (tr) {
+          [...tr.cells].forEach(function (td, i) { if (!td.dataset.ucol) td.dataset.ucol = cols[i]; });
+        });
+      }
+      function compareValues(a, b) {
+        var na = Number(String(a).replace(/[^0-9.\-]/g, ''));
+        var nb = Number(String(b).replace(/[^0-9.\-]/g, ''));
+        var aNum = a !== '' && /[0-9]/.test(a) && Number.isFinite(na) && /^[^a-zA-Z\u4e00-\u9fff]*$/.test(a);
+        var bNum = b !== '' && /[0-9]/.test(b) && Number.isFinite(nb) && /^[^a-zA-Z\u4e00-\u9fff]*$/.test(b);
+        if (aNum && bNum) return na - nb;
+        return String(a).localeCompare(String(b), 'zh-Hans-CN', { numeric: true });
+      }
+      function enhanceHeaders() {
+        [...headRow.cells].forEach(function (th) {
+          var col = th.dataset.ucol;
+          th.classList.add('uth-th');
+          if (th.dataset.uthEnhanced !== '1') {
+            th.dataset.uthEnhanced = '1';
+            th.draggable = !fixed.has(col);
+            if (!fixed.has(col)) {
+              th.title = '拖動調整欄位順序；雙擊自動排序；點擊右側箭頭設置排序與篩選';
+              var btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'uth-sort-btn';
+              btn.dataset.ucol = col;
+              btn.draggable = false;
+              btn.setAttribute('aria-label', (labels[col] || col) + ' 排序與篩選設置');
+              btn.innerHTML = '<i class="fas fa-caret-down"></i>';
+              th.appendChild(btn);
+              var grip = document.createElement('span');
+              grip.className = 'uth-resize-grip';
+              grip.dataset.ucol = col;
+              th.appendChild(grip);
+            }
+          }
+          var active = state.sort.col === col && state.sort.dir !== 'none';
+          var filtered = Object.prototype.hasOwnProperty.call(state.filters, col);
+          th.classList.toggle('uth-header-filtered', filtered);
+          var sortBtn = th.querySelector('.uth-sort-btn');
+          if (sortBtn) {
+            sortBtn.classList.toggle('active', !!active);
+            sortBtn.classList.toggle('filtered', filtered);
+            sortBtn.innerHTML = active
+              ? (state.sort.dir === 'asc' ? '<i class="fas fa-sort-up"></i>' : '<i class="fas fa-sort-down"></i>')
+              : '<i class="fas fa-caret-down"></i>';
+          }
+        });
+      }
+      var observer = null;
+      function apply() {
+        if (observer) observer.disconnect();
+        tagCells();
+        var order = orderedCols();
+        var headMap = {};
+        [...headRow.cells].forEach(function (c) { headMap[c.dataset.ucol] = c; });
+        order.forEach(function (id) { if (headMap[id]) headRow.appendChild(headMap[id]); });
+        var rows = dataRows();
+        rows.forEach(function (tr) {
+          var map = {};
+          [...tr.cells].forEach(function (c) { map[c.dataset.ucol] = c; });
+          order.forEach(function (id) { if (map[id]) tr.appendChild(map[id]); });
+        });
+        if (state.sort.col && state.sort.dir !== 'none') {
+          var dir = state.sort.dir === 'desc' ? -1 : 1;
+          var sorted = rows.slice().sort(function (ra, rb) {
+            var ca = [...ra.cells].find(function (c) { return c.dataset.ucol === state.sort.col; });
+            var cb = [...rb.cells].find(function (c) { return c.dataset.ucol === state.sort.col; });
+            return compareValues(cellValue(ca), cellValue(cb)) * dir;
+          });
+          var tbody = table.tBodies[0];
+          sorted.forEach(function (tr) { tbody.appendChild(tr); });
+          rows = sorted;
+        }
+        rows.forEach(function (tr) {
+          var show = true;
+          Object.entries(state.filters).forEach(function (entry) {
+            var cell = [...tr.cells].find(function (c) { return c.dataset.ucol === entry[0]; });
+            if (!entry[1].includes(cellValue(cell))) show = false;
+          });
+          tr.style.display = show ? '' : 'none';
+        });
+        order.forEach(function (id) {
+          var w = state.widths[id];
+          table.querySelectorAll('th[data-ucol="' + id + '"], td[data-ucol="' + id + '"]').forEach(function (el) {
+            el.style.width = w ? w + 'px' : '';
+            el.style.minWidth = w ? w + 'px' : '';
+            el.style.maxWidth = w ? w + 'px' : '';
+          });
+        });
+        enhanceHeaders();
+        if (opts.clearBtnId) {
+          var clearBtn = document.getElementById(opts.clearBtnId);
+          if (clearBtn) {
+            var n = Object.keys(state.filters).length;
+            clearBtn.classList.toggle('hidden', n === 0);
+            clearBtn.innerHTML = '<i class="fas fa-filter mr-1"></i>清除全部篩選' + (n ? '（' + n + ' 欄）' : '');
+          }
+        }
+        if (observer && table.tBodies[0]) observer.observe(table.tBodies[0], { childList: true });
+      }
+      function setSort(col, dir) {
+        state.sort = dir === 'none' ? { col: null, dir: 'none' } : { col: col, dir: dir };
+        save(); apply();
+      }
+      function facetValues(col) {
+        tagCells();
+        var counts = new Map();
+        dataRows().forEach(function (tr) {
+          var cell = [...tr.cells].find(function (c) { return c.dataset.ucol === col; });
+          var v = cellValue(cell);
+          counts.set(v, (counts.get(v) || 0) + 1);
+        });
+        return [...counts.entries()].map(function (e) { return { value: e[0], count: e[1] }; })
+          .sort(function (a, b) { return ((a.value === '') - (b.value === '')) || compareValues(a.value, b.value); });
+      }
+      function closeMenu() {
+        var menu = document.getElementById('uthMenu-' + key);
+        if (menu) menu.remove();
+        activeCol = '';
+      }
+      function openMenu(btn) {
+        closeMenu();
+        var col = btn.dataset.ucol;
+        activeCol = col;
+        var menu = document.createElement('div');
+        menu.id = 'uthMenu-' + key;
+        menu.className = 'uth-menu';
+        menu.innerHTML = '<button type="button" data-uth-dir="asc"><i class="fas fa-sort-up mr-2"></i>升序</button>' +
+          '<button type="button" data-uth-dir="desc"><i class="fas fa-sort-down mr-2"></i>降序</button>' +
+          '<button type="button" data-uth-dir="none"><i class="fas fa-times mr-2"></i>清除排序</button>';
+        if (!noFilter.has(col)) {
+          var section = document.createElement('div');
+          section.className = 'uth-filter';
+          var title = document.createElement('div');
+          title.className = 'px-1 pb-1 text-xs font-semibold text-gray-500';
+          title.textContent = '篩選 · ' + (labels[col] || col);
+          section.appendChild(title);
+          var search = document.createElement('input');
+          search.type = 'search';
+          search.className = 'uth-filter-search';
+          search.placeholder = '搜尋篩選值…';
+          section.appendChild(search);
+          var valuesWrap = document.createElement('div');
+          valuesWrap.className = 'uth-filter-values';
+          var facets = facetValues(col);
+          var facetVals = facets.map(function (f) { return f.value; });
+          var hasFilter = Object.prototype.hasOwnProperty.call(state.filters, col);
+          var selected = new Set(hasFilter ? state.filters[col] : facetVals);
+          var rows = facets.slice();
+          selected.forEach(function (v) { if (!facetVals.includes(v)) rows.unshift({ value: v, count: 0 }); });
+          if (!rows.length) {
+            var empty = document.createElement('div');
+            empty.className = 'px-2 py-3 text-xs text-gray-400';
+            empty.textContent = '當前欄沒有可篩選值';
+            valuesWrap.appendChild(empty);
+          } else {
+            rows.forEach(function (f) {
+              var label = document.createElement('label');
+              label.className = 'uth-filter-value';
+              label.dataset.filterSearchText = (f.value || '(空白)').toLocaleLowerCase('zh-CN');
+              var check = document.createElement('input');
+              check.type = 'checkbox';
+              check.dataset.uthFilterValue = '1';
+              check.value = f.value;
+              check.checked = selected.has(f.value);
+              var span = document.createElement('span');
+              span.className = 'truncate';
+              span.textContent = f.value || '(空白)';
+              span.title = f.value || '(空白)';
+              var countEl = document.createElement('span');
+              countEl.className = 'uth-filter-count';
+              countEl.textContent = String(f.count);
+              label.append(check, span, countEl);
+              valuesWrap.appendChild(label);
+            });
+          }
+          section.appendChild(valuesWrap);
+          var tools = document.createElement('div');
+          tools.className = 'uth-filter-tools';
+          tools.innerHTML = '<button type="button" data-uth-filter-action="all">全選</button>' +
+            '<button type="button" data-uth-filter-action="none">全不選</button>' +
+            '<button type="button" data-uth-filter-action="clear">清除篩選</button>';
+          section.appendChild(tools);
+          var actions = document.createElement('div');
+          actions.className = 'uth-filter-actions';
+          actions.innerHTML = '<button type="button" data-uth-filter-action="cancel" class="uth-filter-cancel">取消</button>' +
+            '<button type="button" data-uth-filter-action="apply" class="uth-filter-apply"><i class="fas fa-filter mr-1"></i>套用</button>';
+          section.appendChild(actions);
+          menu.appendChild(section);
+          search.addEventListener('input', function () {
+            var q = search.value.trim().toLocaleLowerCase('zh-CN');
+            valuesWrap.querySelectorAll('.uth-filter-value').forEach(function (label) {
+              label.style.display = !q || String(label.dataset.filterSearchText || '').includes(q) ? '' : 'none';
+            });
+          });
+        }
+        document.body.appendChild(menu);
+        var rect = btn.getBoundingClientRect();
+        menu.style.left = Math.min(window.innerWidth - 300, Math.max(8, rect.right - 290)) + 'px';
+        menu.style.top = Math.max(8, Math.min(window.innerHeight - Math.min(460, menu.scrollHeight || 460) - 8, rect.bottom + 5)) + 'px';
+      }
+      function handleFilterAction(action) {
+        var menu = document.getElementById('uthMenu-' + key);
+        var col = activeCol;
+        if (!menu || !col) return;
+        if (action === 'cancel') { closeMenu(); return; }
+        var boxes = [...menu.querySelectorAll('input[data-uth-filter-value]')];
+        if (action === 'all') { boxes.forEach(function (b) { b.checked = true; }); return; }
+        if (action === 'none') { boxes.forEach(function (b) { b.checked = false; }); return; }
+        if (action === 'clear') { delete state.filters[col]; save(); closeMenu(); apply(); return; }
+        if (action === 'apply') {
+          var selectedValues = boxes.filter(function (b) { return b.checked; }).map(function (b) { return String(b.value); });
+          var allValues = facetValues(col).map(function (f) { return f.value; });
+          if (selectedValues.length === allValues.length && allValues.every(function (v) { return selectedValues.includes(v); })) {
+            delete state.filters[col];
+          } else {
+            state.filters[col] = selectedValues;
+          }
+          save(); closeMenu(); apply();
+        }
+      }
+
+      table.addEventListener('click', function (event) {
+        var sortBtn = event.target.closest('.uth-sort-btn');
+        if (sortBtn && table.contains(sortBtn)) { event.preventDefault(); event.stopPropagation(); openMenu(sortBtn); }
+      });
+      document.addEventListener('click', function (event) {
+        var menu = document.getElementById('uthMenu-' + key);
+        if (!menu) return;
+        var dirBtn = event.target.closest('#uthMenu-' + key + ' button[data-uth-dir]');
+        if (dirBtn && activeCol) { var col = activeCol; var dir = dirBtn.dataset.uthDir; closeMenu(); setSort(col, dir); return; }
+        var filterBtn = event.target.closest('#uthMenu-' + key + ' button[data-uth-filter-action]');
+        if (filterBtn) { handleFilterAction(filterBtn.dataset.uthFilterAction); return; }
+        if (!event.target.closest('#uthMenu-' + key) && !event.target.closest('.uth-sort-btn')) closeMenu();
+      });
+      table.addEventListener('dblclick', function (event) {
+        var th = event.target.closest('thead th[data-ucol]');
+        if (!th || event.target.closest('.uth-sort-btn,.uth-resize-grip')) return;
+        var col = th.dataset.ucol;
+        if (fixed.has(col)) return;
+        event.preventDefault();
+        setSort(col, state.sort.col === col && state.sort.dir === 'asc' ? 'desc' : 'asc');
+      });
+      table.addEventListener('dragstart', function (event) {
+        var th = event.target.closest('thead th[data-ucol]');
+        if (!th || event.target.closest('.uth-resize-grip,.uth-sort-btn')) return;
+        var col = th.dataset.ucol;
+        if (fixed.has(col)) { event.preventDefault(); return; }
+        dragCol = col;
+        th.classList.add('uth-dragging');
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      });
+      table.addEventListener('dragover', function (event) {
+        var th = event.target.closest('thead th[data-ucol]');
+        if (dragCol && th && !fixed.has(th.dataset.ucol)) event.preventDefault();
+      });
+      table.addEventListener('drop', function (event) {
+        var th = event.target.closest('thead th[data-ucol]');
+        if (!dragCol || !th || fixed.has(th.dataset.ucol)) return;
+        event.preventDefault();
+        var target = th.dataset.ucol;
+        if (target !== dragCol) {
+          var mid = state.order.filter(function (id) { return !fixed.has(id) && id !== dragCol; });
+          var idx = mid.indexOf(target);
+          var rect = th.getBoundingClientRect();
+          if (event.clientX > rect.left + rect.width / 2) idx += 1;
+          mid.splice(Math.max(0, idx), 0, dragCol);
+          state.order = fixedLeft.concat(mid, fixedRight);
+          save(); apply();
+        }
+        dragCol = '';
+      });
+      table.addEventListener('dragend', function () {
+        table.querySelectorAll('th.uth-dragging').forEach(function (x) { x.classList.remove('uth-dragging'); });
+        dragCol = '';
+      });
+      table.addEventListener('mousedown', function (event) {
+        var grip = event.target.closest('.uth-resize-grip');
+        if (!grip) return;
+        event.preventDefault(); event.stopPropagation();
+        var col = grip.dataset.ucol;
+        var th = grip.closest('th');
+        var startX = event.clientX;
+        var start = Number(state.widths[col] || (th ? th.offsetWidth : 120));
+        var move = function (ev) {
+          state.widths[col] = Math.max(56, Math.min(800, start + ev.clientX - startX));
+          apply();
+        };
+        var up = function () {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('mouseup', up);
+          save();
+        };
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+      });
+
+      var api = {
+        apply: apply,
+        clearFilters: function () { state.filters = {}; save(); apply(); },
+        getState: function () { return state; }
+      };
+      registry[key] = api;
+      if (table.tBodies[0] && typeof MutationObserver !== 'undefined') {
+        observer = new MutationObserver(function () { apply(); });
+      }
+      apply();
+      return api;
+    };
+    window.resetUnifiedTableFilters = function (key) {
+      if (registry[key]) registry[key].clearFilters();
+    };
+  })();
+</script>

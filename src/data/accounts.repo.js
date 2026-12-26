@@ -28,13 +28,105 @@ export function hasAccountsDb(env) {
 
 function normalizeSerial(value) { return String(value || '').trim(); }
 function normalizeAccount(value) { return String(value || '').trim(); }
-export function normalizeOwner(value, serial = '') {
-  if (value === '個人') value = '个人';
-  if (value && !['公司','个人'].includes(value)) throw new Error('公/私只允许公司或个人');
-  return value || (/^公司/.test(serial) ? '公司' : /^[个個]人/.test(serial) ? '个人' : '');
+function normalizeText(value) { return String(value || '').trim(); }
+
+/** 公/私（ownership）值域：'公司' / '个人' / ''（未分類）。 */
+export const ACCOUNT_OWNERSHIPS = ['公司', '个人'];
+
+/** 僅依序號前綴推斷公/私：^公司\d+號$ → 公司、^个人\d+號$ → 个人，其餘未分類。 */
+export function inferOwnership(serial) {
+  const value = normalizeSerial(serial);
+  if (/^公司\d+號$/.test(value)) return '公司';
+  if (/^个人\d+號$/.test(value)) return '个人';
+  return '';
 }
 
-function normalizeText(value) { return String(value || '').trim(); }
+/** 正規化 ownership：合法值原樣保留，否則依序號前綴推斷（舊資料/舊備份相容）。 */
+export function normalizeOwnership(value, serial = '') {
+  const ownership = normalizeText(value);
+  if (ACCOUNT_OWNERSHIPS.includes(ownership)) return ownership;
+  return inferOwnership(serial);
+}
+
+/** 解析序號編號：公司01號 → 1；不符合該公/私格式回傳 null。 */
+export function parseSerialNumber(ownership, serial) {
+  if (!ACCOUNT_OWNERSHIPS.includes(ownership)) return null;
+  const match = normalizeSerial(serial).match(new RegExp(`^${ownership}(\\d+)號$`));
+  return match ? Number(match[1]) : null;
+}
+
+/** 格式化自動序號：公司01號 / 个人01號，>99 自然三位數。 */
+export function formatAccountSerial(ownership, number) {
+  return `${ownership}${String(number).padStart(2, '0')}號`;
+}
+
+const serialDigitsCondition = (prefix) =>
+  `account_serial GLOB '${prefix}*號' AND substr(account_serial, 3, length(account_serial) - 3) <> '' ` +
+  `AND substr(account_serial, 3, length(account_serial) - 3) NOT GLOB '*[^0-9]*'`;
+
+/** 現存序號最大編號與計數器取大者，確保手動匯入大序號後自動分配不衝突。 */
+async function currentSerialBase(env, ownership) {
+  const db = env.SUBSCRIPTIONS_DB;
+  const counterRow = await db.prepare(
+    'SELECT last_number FROM account_serial_counters WHERE ownership = ?'
+  ).bind(ownership).first();
+  const maxRow = await db.prepare(
+    `SELECT COALESCE(MAX(CAST(substr(account_serial, 3, length(account_serial) - 3) AS INTEGER)), 0) AS max_number
+     FROM accounts WHERE ${serialDigitsCondition(ownership)}`
+  ).first();
+  return Math.max(Number(counterRow?.last_number || 0), Number(maxRow?.max_number || 0));
+}
+
+/** 預覽下一個自動序號（不保留、不寫入）。 */
+export async function previewNextSerial(env, ownership) {
+  const value = normalizeText(ownership);
+  if (!ACCOUNT_OWNERSHIPS.includes(value)) return { success: false, message: '公/私只能是「公司」或「个人」' };
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  const next = (await currentSerialBase(env, value)) + 1;
+  return { success: true, ownership: value, nextNumber: next, accountSerial: formatAccountSerial(value, next) };
+}
+
+/**
+ * 權威分配下一個自動序號並推進計數器（只增不減，刪除不重用）。
+ * 併發下若序號已被占用，自動取下一號重試（上限 50 次）。
+ */
+export async function allocateNextSerial(env, ownership) {
+  const value = normalizeText(ownership);
+  if (!ACCOUNT_OWNERSHIPS.includes(value)) return { success: false, message: '公/私只能是「公司」或「个人」' };
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  const db = env.SUBSCRIPTIONS_DB;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const next = (await currentSerialBase(env, value)) + 1;
+    await db.prepare(`INSERT INTO account_serial_counters (ownership, last_number, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(ownership) DO UPDATE SET
+        last_number = MAX(last_number, excluded.last_number),
+        updated_at = excluded.updated_at`)
+      .bind(value, next, new Date().toISOString()).run();
+    const serial = formatAccountSerial(value, next);
+    const taken = await getBySerial(env, serial);
+    if (!taken) return { success: true, ownership: value, nextNumber: next, accountSerial: serial };
+  }
+  return { success: false, message: '自动分配账号序号失败，请重试' };
+}
+
+/** 手改序號符合公/私格式時推進計數器，避免日後自動分配撞號/重用。 */
+export async function bumpSerialCounter(env, ownership, serial) {
+  const number = parseSerialNumber(ownership, serial);
+  if (number === null || !hasAccountsDb(env)) return;
+  try {
+    await env.SUBSCRIPTIONS_DB.prepare(`INSERT INTO account_serial_counters (ownership, last_number, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(ownership) DO UPDATE SET
+        last_number = MAX(last_number, excluded.last_number),
+        updated_at = excluded.updated_at`)
+      .bind(ownership, number, new Date().toISOString()).run();
+  } catch (error) {
+    console.warn('[accounts] 推进序号计数器失败:', error?.message || error);
+  }
+}
 
 export function isDuplicateSerialAllowed(serial) {
   return DUPLICATE_SERIAL_EXCEPTIONS.includes(normalizeSerial(serial));
@@ -65,7 +157,7 @@ function mapBaseRow(row) {
     account: String(row.account || ''),
     realName: String(row.real_name || ''),
     accountType: String(row.account_type || ''),
-        ownerType: normalizeOwner(row.owner_type || '', row.account_serial || ''),
+    ownership: normalizeOwnership(row.ownership, row.account_serial),
     legacyPasswordEncrypted: String(row.password_encrypted || ''),
     sourceSubscriptionId: row.source_subscription_id ? String(row.source_subscription_id) : '',
     createdAt: row.created_at ? String(row.created_at) : '',
@@ -130,6 +222,7 @@ function buildHistoryStatement(db, action, row, metadata = {}) {
   const account = normalizeAccount(row?.account);
   const realName = normalizeText(row?.realName || row?.real_name);
   const accountType = normalizeText(row?.accountType || row?.account_type);
+  const ownership = normalizeOwnership(row?.ownership, accountSerial);
   const status = row?.credentialStatus || credentialStatusFromMap(row?.credentialsEncrypted || {
     legacy: row?.passwordEncrypted || row?.password_encrypted || ''
   });
@@ -137,7 +230,7 @@ function buildHistoryStatement(db, action, row, metadata = {}) {
     ...metadata,
     realName,
     accountType,
-    ownerType: normalizeOwner(row?.ownerType || row?.owner_type || '', accountSerial),
+    ownership,
     credentialStatus: status
   };
   return db.prepare(`
@@ -162,7 +255,7 @@ export async function getBySerial(env, serial) {
   if (!value) return null;
   try {
     const row = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, owner_type, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts
       WHERE account_serial = ?
@@ -184,7 +277,7 @@ export async function getByAccount(env, account) {
   if (!value) return null;
   try {
     const row = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, owner_type, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts WHERE account = ?
     `).bind(value).first();
@@ -201,7 +294,7 @@ export async function listOptions(env) {
   try {
     await ensureD1Schema(env);
     const result = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.owner_type, a.updated_at,
+      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.updated_at,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='wechat' AND c.password_encrypted<>'') AS has_wechat,
@@ -209,7 +302,7 @@ export async function listOptions(env) {
         (a.password_encrypted<>'' OR EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='legacy' AND c.password_encrypted<>'')) AS has_legacy
       FROM accounts a
       ORDER BY a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC
-
+      LIMIT 5000
     `).all();
     return (result.results || []).map((row) => {
       const credentialStatus = {
@@ -224,7 +317,7 @@ export async function listOptions(env) {
         account: String(row.account || ''),
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
-        ownerType: normalizeOwner(row.owner_type || '', row.account_serial || ''),
+        ownership: normalizeOwnership(row.ownership, row.account_serial),
         credentialStatus,
         hasPassword: anyCredential(credentialStatus),
         updatedAt: row.updated_at ? String(row.updated_at) : ''
@@ -236,19 +329,262 @@ export async function listOptions(env) {
   }
 }
 
-/** 分页查询账号库。 */
+/**
+ * 帳號類型選項：取自 accounts.account_type 的 distinct 值（trim、去空、排序），
+ * 不受分頁影響，供基礎資料庫下拉使用。無 D1 時回傳空陣列（與 listOptions 一致）。
+ * @param {any} env
+ * @returns {Promise<string[]>}
+ */
+export async function listAccountTypes(env) {
+  if (!hasAccountsDb(env)) return [];
+  try {
+    await ensureD1Schema(env);
+    const result = await env.SUBSCRIPTIONS_DB.prepare(`
+      SELECT DISTINCT TRIM(account_type) AS account_type
+      FROM accounts
+      WHERE account_type IS NOT NULL AND TRIM(account_type) <> ''
+      ORDER BY TRIM(account_type) COLLATE NOCASE ASC
+    `).all();
+    return (result.results || [])
+      .map((row) => String(row.account_type || '').trim())
+      .filter(Boolean);
+  } catch (error) {
+    console.error('[accounts] 读取账号类型失败:', error);
+    return [];
+  }
+}
+
+/**
+ * Batch D 表頭結構化篩選（filters）與 facet distinct 值。
+ *
+ * filters 形狀：{ field: [value, ...] }，多欄 AND、欄內 OR。
+ * - 文字欄 accountSerial/ownership/account/realName/accountType：trim 後精確比對；
+ *   空字串值代表該欄為空（NULL 或 trim 後為空）。
+ * - updatedAt：值為 YYYY-MM-DD，以 date(updated_at) 比對；空字串代表無有效日期。
+ * - 密碼欄 tapnow/jimeng/wechat/qq：值只接受「已設置」/「未設置」，以
+ *   account_credentials 是否存在非空密文判斷（與列表 credentialStatus 同語意），
+ *   絕不選取、回傳或比對密文本身。
+ *
+ * 非法策略一致為「報錯」：未知欄位、非陣列/非字串值、非法日期/密碼狀態、
+ * 超過值數上限都拋出 code=ACCOUNT_FILTER_INVALID 的 Error，由 handler 回 400，
+ * 不靜默忽略（避免前端以為已篩選、實際拿到未篩選資料）。
+ * 上限同時受 D1 單一 statement bind 參數上限（100）約束：
+ * 每欄最多 50 值、全部欄位合計最多 80 值（另加 q 的 5 個與分頁 2 個 bind 仍 < 100）。
+ */
+export const ACCOUNT_FILTER_FIELDS = [
+  'accountSerial', 'ownership', 'account', 'realName', 'accountType',
+  'tapnow', 'jimeng', 'wechat', 'qq', 'updatedAt'
+];
+export const ACCOUNT_CREDENTIAL_FILTER_VALUES = ['已設置', '未設置'];
+export const ACCOUNT_FILTER_ERROR_CODE = 'ACCOUNT_FILTER_INVALID';
+export const ACCOUNT_FILTER_MAX_VALUES_PER_FIELD = 50;
+export const ACCOUNT_FILTER_MAX_VALUES_TOTAL = 80;
+export const ACCOUNT_FACET_MAX_VALUES = 1000;
+
+const ACCOUNT_TEXT_FILTER_COLUMNS = {
+  accountSerial: 'a.account_serial',
+  ownership: 'a.ownership',
+  account: 'a.account',
+  realName: 'a.real_name',
+  accountType: 'a.account_type'
+};
+
+function accountFilterError(message) {
+  const error = /** @type {Error & { code?: string }} */ (new Error(message));
+  error.code = ACCOUNT_FILTER_ERROR_CODE;
+  return error;
+}
+
+function isValidFilterDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * 驗證並正規化 filters，回傳 Map<field, string[]>（去重、trim）。
+ * excludeField（facet 排除自身欄位）的值不驗證也不套用，但欄位名仍須合法。
+ */
+function normalizeAccountFilters(filters, excludeField = '') {
+  const normalized = new Map();
+  if (filters === undefined || filters === null) return normalized;
+  if (typeof filters !== 'object' || Array.isArray(filters)) {
+    throw accountFilterError('filters 必須是物件，形狀為 { 欄位: [值, ...] }');
+  }
+  let totalValues = 0;
+  for (const [field, rawValues] of Object.entries(filters)) {
+    if (!ACCOUNT_FILTER_FIELDS.includes(field)) {
+      throw accountFilterError(`不支援的篩選欄位：${field}`);
+    }
+    if (field === excludeField) continue;
+    if (!Array.isArray(rawValues)) {
+      throw accountFilterError(`篩選欄位 ${field} 的值必須是陣列`);
+    }
+    if (rawValues.length > ACCOUNT_FILTER_MAX_VALUES_PER_FIELD) {
+      throw accountFilterError(`篩選欄位 ${field} 最多 ${ACCOUNT_FILTER_MAX_VALUES_PER_FIELD} 個值`);
+    }
+    totalValues += rawValues.length;
+    if (totalValues > ACCOUNT_FILTER_MAX_VALUES_TOTAL) {
+      throw accountFilterError(`篩選值合計最多 ${ACCOUNT_FILTER_MAX_VALUES_TOTAL} 個`);
+    }
+    const values = [];
+    for (const raw of rawValues) {
+      if (typeof raw !== 'string') {
+        throw accountFilterError(`篩選欄位 ${field} 的值必須是字串`);
+      }
+      const value = raw.trim();
+      if (ACCOUNT_CREDENTIAL_TYPES.includes(field) && !ACCOUNT_CREDENTIAL_FILTER_VALUES.includes(value)) {
+        throw accountFilterError(`篩選欄位 ${field} 的值只能是「已設置」或「未設置」`);
+      }
+      if (field === 'updatedAt' && value !== '' && !isValidFilterDate(value)) {
+        throw accountFilterError('篩選欄位 updatedAt 的值必須是 YYYY-MM-DD 日期');
+      }
+      if (!values.includes(value)) values.push(value);
+    }
+    if (values.length) normalized.set(field, values);
+  }
+  return normalized;
+}
+
+function credentialExistsSql(negated) {
+  return `${negated ? 'NOT ' : ''}EXISTS (SELECT 1 FROM account_credentials c ` +
+    `WHERE c.account = a.account AND c.credential_type = ? AND c.password_encrypted <> '')`;
+}
+
+/**
+ * 組合 q 搜尋與 filters 的 WHERE（別名統一 a），供 listPaged 與 facet 共用，
+ * 確保 total / 分頁 / facet 計數的篩選語意一致。
+ * @returns {{ whereSql: string, binds: any[] }}
+ */
+function buildAccountWhere(options = {}, excludeField = '') {
+  const conditions = [];
+  const binds = [];
+  const q = String(options.q || '').trim();
+  if (q) {
+    conditions.push('(a.account_serial LIKE ? OR a.account LIKE ? OR a.real_name LIKE ? OR a.account_type LIKE ? OR a.ownership LIKE ?)');
+    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  const filters = normalizeAccountFilters(options.filters, excludeField);
+  for (const [field, values] of filters) {
+    if (ACCOUNT_CREDENTIAL_TYPES.includes(field)) {
+      // 同時選「已設置」+「未設置」等於不限制該欄。
+      if (values.length === 1) {
+        conditions.push(credentialExistsSql(values[0] === '未設置'));
+        binds.push(field);
+      }
+      continue;
+    }
+    const nonEmpty = values.filter((value) => value !== '');
+    const hasEmpty = values.includes('');
+    const parts = [];
+    if (field === 'updatedAt') {
+      if (nonEmpty.length) {
+        parts.push(`date(a.updated_at) IN (${nonEmpty.map(() => '?').join(', ')})`);
+        binds.push(...nonEmpty);
+      }
+      if (hasEmpty) parts.push('date(a.updated_at) IS NULL');
+    } else {
+      const column = ACCOUNT_TEXT_FILTER_COLUMNS[field];
+      if (nonEmpty.length) {
+        parts.push(`TRIM(${column}) IN (${nonEmpty.map(() => '?').join(', ')})`);
+        binds.push(...nonEmpty);
+      }
+      if (hasEmpty) parts.push(`(${column} IS NULL OR TRIM(${column}) = '')`);
+    }
+    if (parts.length) conditions.push(parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`);
+  }
+  return {
+    whereSql: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '',
+    binds
+  };
+}
+
+/**
+ * Facet distinct 值 + 計數，供表頭下拉多選。
+ * 支援 q 與其他欄 filters（排除自身欄位），反映當前篩選上下文；
+ * 文字欄空值以 '' 呈現，updatedAt 回日期（無日期為 ''，排最後），
+ * 密碼欄永遠只回「已設置」/「未設置」兩項（含 0 計數）。
+ * @returns {Promise<{field: string, values: {value: string, count: number}[], truncated: boolean}>}
+ */
+export async function listAccountFacets(env, field, options = {}) {
+  const facetField = String(field || '').trim();
+  if (!ACCOUNT_FILTER_FIELDS.includes(facetField)) {
+    throw accountFilterError(`不支援的篩選欄位：${facetField || '(空)'}`);
+  }
+  const isCredential = ACCOUNT_CREDENTIAL_TYPES.includes(facetField);
+  if (!hasAccountsDb(env)) {
+    return {
+      field: facetField,
+      values: isCredential
+        ? ACCOUNT_CREDENTIAL_FILTER_VALUES.map((value) => ({ value, count: 0 }))
+        : [],
+      truncated: false
+    };
+  }
+  await ensureD1Schema(env);
+  const { whereSql, binds } = buildAccountWhere(options, facetField);
+  let sql;
+  if (isCredential) {
+    sql = `
+      SELECT CASE WHEN ${credentialExistsSql(false)} THEN '已設置' ELSE '未設置' END AS value,
+             COUNT(*) AS count
+      FROM accounts a
+      ${whereSql}
+      GROUP BY value
+    `;
+    binds.unshift(facetField);
+  } else if (facetField === 'updatedAt') {
+    sql = `
+      SELECT COALESCE(date(a.updated_at), '') AS value, COUNT(*) AS count
+      FROM accounts a
+      ${whereSql}
+      GROUP BY value
+      ORDER BY (value = '') ASC, value DESC
+      LIMIT ${ACCOUNT_FACET_MAX_VALUES + 1}
+    `;
+  } else {
+    const column = ACCOUNT_TEXT_FILTER_COLUMNS[facetField];
+    sql = `
+      SELECT COALESCE(NULLIF(TRIM(${column}), ''), '') AS value, COUNT(*) AS count
+      FROM accounts a
+      ${whereSql}
+      GROUP BY value
+      ORDER BY (value = '') DESC, value COLLATE NOCASE ASC
+      LIMIT ${ACCOUNT_FACET_MAX_VALUES + 1}
+    `;
+  }
+  const result = await env.SUBSCRIPTIONS_DB.prepare(sql).bind(...binds).all();
+  const rows = (result.results || []).map((row) => ({
+    value: String(row.value ?? ''),
+    count: Number(row.count || 0)
+  }));
+  if (isCredential) {
+    const byValue = new Map(rows.map((row) => [row.value, row.count]));
+    return {
+      field: facetField,
+      values: ACCOUNT_CREDENTIAL_FILTER_VALUES.map((value) => ({ value, count: byValue.get(value) || 0 })),
+      truncated: false
+    };
+  }
+  return {
+    field: facetField,
+    values: rows.slice(0, ACCOUNT_FACET_MAX_VALUES),
+    truncated: rows.length > ACCOUNT_FACET_MAX_VALUES
+  };
+}
+
+/** 分页查询账号库。options.filters 見上方 Batch D 篩選說明。 */
 export async function listPaged(env, options = {}) {
   if (!hasAccountsDb(env)) return { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 };
   await ensureD1Schema(env);
   const pageSize = Math.min(100, Math.max(10, Number(options.pageSize) || 20));
   const page = Math.max(1, Number(options.page) || 1);
-  const q = String(options.q || '').trim();
   const sortMap = {
     accountSerial: 'a.account_serial',
     account: 'a.account',
     realName: 'a.real_name',
     accountType: 'a.account_type',
-    ownerType: 'a.owner_type',
+    ownership: 'a.ownership',
     tapnow: 'has_tapnow',
     jimeng: 'has_jimeng',
     wechat: 'has_wechat',
@@ -261,26 +597,16 @@ export async function listPaged(env, options = {}) {
   const sortSql = sortKey === 'updatedAt' || numericSort
     ? `${sortMap[sortKey]} ${sortDir}, a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC`
     : `${sortMap[sortKey]} COLLATE NOCASE ${sortDir}, a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC`;
-  const clauses=[],binds=[];
-  if(q){clauses.push('(a.account_serial LIKE ? OR a.account LIKE ? OR a.real_name LIKE ? OR a.account_type LIKE ? OR a.owner_type LIKE ?)');binds.push(...Array(5).fill(`%${q}%`));}
-  const filters=options.filters&&typeof options.filters==='object'?options.filters:{};
-  for(const [key,values] of Object.entries(filters)){
-    if(!Object.prototype.hasOwnProperty.call(sortMap,key)||!Array.isArray(values))continue;
-    if(values.length===0){clauses.push('0');continue;}
-    if(values.length>10000)throw new Error('筛选项目过多');
-    let expression=sortMap[key];
-    if(['tapnow','jimeng','wechat','qq'].includes(key)) expression=`CASE WHEN EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='${key}' AND c.password_encrypted<>'') THEN '已设置' ELSE '未设置' END`;
-    clauses.push(`COALESCE(${expression},'') IN (SELECT value FROM json_each(?))`);
-    binds.push(JSON.stringify(values.map(String)));
-  }
-  const where=clauses.length?'WHERE '+clauses.join(' AND '):'';
-  const countRow=await env.SUBSCRIPTIONS_DB.prepare(`SELECT COUNT(*) AS count FROM accounts a ${where}`).bind(...binds).first();
+  const { whereSql: where, binds } = buildAccountWhere(options);
+  const countRow = await env.SUBSCRIPTIONS_DB
+    .prepare(`SELECT COUNT(*) AS count FROM accounts a ${where}`)
+    .bind(...binds).first();
   const total = Number(countRow?.count || 0);
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
   const offset = (safePage - 1) * pageSize;
   const sql = `
-    SELECT a.account_serial, a.account, a.real_name, a.account_type, a.owner_type, a.source_subscription_id,
+    SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.source_subscription_id,
            a.created_at, a.updated_at,
       EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
       EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
@@ -292,8 +618,7 @@ export async function listPaged(env, options = {}) {
     ORDER BY ${sortSql}
     LIMIT ? OFFSET ?
   `;
-  const stmt = env.SUBSCRIPTIONS_DB.prepare(sql);
-  const result = await stmt.bind(...binds, pageSize, offset).all();
+  const result = await env.SUBSCRIPTIONS_DB.prepare(sql).bind(...binds, pageSize, offset).all();
   return {
     items: (result.results || []).map((row) => {
       const credentialStatus = {
@@ -308,7 +633,7 @@ export async function listPaged(env, options = {}) {
         account: String(row.account || ''),
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
-        ownerType: normalizeOwner(row.owner_type || '', row.account_serial || ''),
+        ownership: normalizeOwnership(row.ownership, row.account_serial),
         credentialStatus,
         hasPassword: anyCredential(credentialStatus),
         hasLegacyPassword: credentialStatus.legacy,
@@ -401,7 +726,11 @@ export async function upsert(env, data, options = {}) {
   const createdAt = existing?.createdAt || now;
   const realName = data.realName !== undefined ? normalizeText(data.realName) : (existing?.realName || '');
   const accountType = data.accountType !== undefined ? normalizeText(data.accountType) : (existing?.accountType || '');
-  const ownerType = normalizeOwner(data.ownerType ?? existing?.ownerType ?? '', accountSerial);
+  // ownership：明確提供（含空字串=未分類，但空值依序號前綴推斷）優先；
+  // 未提供時保留既有值，新建則依序號前綴推斷（訂閱同步/舊備份相容）。
+  const ownership = data.ownership !== undefined
+    ? normalizeOwnership(data.ownership, accountSerial)
+    : (existing?.ownership || inferOwnership(accountSerial));
   const sourceSubscriptionId = String(data.sourceSubscriptionId || existing?.sourceSubscriptionId || '');
   const credentialUpdates = { ...(data.credentialsEncrypted || {}) };
   if (data.legacyPasswordEncrypted !== undefined) credentialUpdates.legacy = String(data.legacyPasswordEncrypted || '');
@@ -411,31 +740,31 @@ export async function upsert(env, data, options = {}) {
   const db = env.SUBSCRIPTIONS_DB;
 
   try {
-    const accountWrite = await db.prepare(`
+    await db.prepare(`
       INSERT INTO accounts (
-        account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, owner_type
+        account, account_serial, password_encrypted, source_subscription_id, created_at, updated_at, real_name, account_type, ownership
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ${options.createOnly ? 'ON CONFLICT(account) DO NOTHING' : `ON CONFLICT(account) DO UPDATE SET
+      ON CONFLICT(account) DO UPDATE SET
         account_serial=excluded.account_serial,
         password_encrypted=excluded.password_encrypted,
         source_subscription_id=excluded.source_subscription_id,
         updated_at=excluded.updated_at,
         real_name=excluded.real_name,
         account_type=excluded.account_type,
-        owner_type=excluded.owner_type`}
-    `).bind(account, accountSerial, credentialsEncrypted.legacy || '', sourceSubscriptionId || null, createdAt, now, realName, accountType, ownerType).run();
-    if(options.createOnly && Number(accountWrite.meta?.changes || 0) !== 1) return {success:false,message:'账号已存在，未覆盖原记录'};
+        ownership=excluded.ownership
+    `).bind(account, accountSerial, credentialsEncrypted.legacy || '', sourceSubscriptionId || null, createdAt, now, realName, accountType, ownership).run();
+    await bumpSerialCounter(env, ownership, accountSerial);
 
     await db.batch([
       ...credentialStatements(db, account, credentialsEncrypted, createdAt, now),
       buildHistoryStatement(db, options.action || (existing ? 'sync' : 'create'), {
-        accountSerial, account, realName, accountType, ownerType, credentialsEncrypted, credentialStatus: status
+        accountSerial, account, realName, accountType, ownership, credentialsEncrypted, credentialStatus: status
       }, options.metadata || {})
     ]);
 
     return {
       success: true,
-      account: { accountSerial, account, realName, accountType, ownerType, credentialStatus: status, hasPassword: anyCredential(status), createdAt, updatedAt: now }
+      account: { accountSerial, account, realName, accountType, ownership, credentialStatus: status, hasPassword: anyCredential(status), createdAt, updatedAt: now }
     };
   } catch (error) {
     console.error('[accounts] 保存账号失败:', error);
@@ -490,7 +819,10 @@ export async function updateAndPropagate(env, originalAccount, data) {
 
   const realName = data.realName !== undefined ? normalizeText(data.realName) : current.realName;
   const accountType = data.accountType !== undefined ? normalizeText(data.accountType) : current.accountType;
-  const ownerType = normalizeOwner(data.ownerType ?? current.ownerType ?? '', newSerial);
+  // 改公/私不自動重編序號；未提供時保留既有值。
+  const ownership = data.ownership !== undefined
+    ? normalizeOwnership(data.ownership, newSerial)
+    : (current.ownership || inferOwnership(newSerial));
   const credentialUpdates = { ...(data.credentialsEncrypted || {}) };
   if (data.legacyPasswordEncrypted !== undefined) credentialUpdates.legacy = String(data.legacyPasswordEncrypted || '');
   if (data.passwordEncrypted !== undefined) credentialUpdates.legacy = String(data.passwordEncrypted || '');
@@ -501,9 +833,10 @@ export async function updateAndPropagate(env, originalAccount, data) {
 
   try {
     await db.prepare(`UPDATE accounts
-      SET account_serial=?, account=?, password_encrypted=?, real_name=?, account_type=?, owner_type=?, updated_at=?
+      SET account_serial=?, account=?, password_encrypted=?, real_name=?, account_type=?, ownership=?, updated_at=?
       WHERE account=?`)
-      .bind(newSerial, newAccount, credentialsEncrypted.legacy || '', realName, accountType, ownerType, now, oldAccount).run();
+      .bind(newSerial, newAccount, credentialsEncrypted.legacy || '', realName, accountType, ownership, now, oldAccount).run();
+    await bumpSerialCounter(env, ownership, newSerial);
 
     // 新结构使用 account 作为账号记录/凭据的唯一标识。D1 外键开启时会 ON UPDATE CASCADE；
     // 这里再做一次兼容性更新，覆盖旧环境或外键未开启的情况。
@@ -519,7 +852,7 @@ export async function updateAndPropagate(env, originalAccount, data) {
     await db.batch([
       ...credentialStatements(db, newAccount, credentialsEncrypted, current.createdAt || now, now),
       buildHistoryStatement(db, 'update', {
-        accountSerial: newSerial, account: newAccount, realName, accountType, ownerType, credentialsEncrypted, credentialStatus: status
+        accountSerial: newSerial, account: newAccount, realName, accountType, ownership, credentialsEncrypted, credentialStatus: status
       }, { previousSerial: oldSerial, previousAccount: oldAccount })
     ]);
 
@@ -551,7 +884,7 @@ export async function updateAndPropagate(env, originalAccount, data) {
 
     return {
       success: true,
-      account: { accountSerial: newSerial, account: newAccount, realName, accountType, ownerType, credentialStatus: status, hasPassword: anyCredential(status), updatedAt: now },
+      account: { accountSerial: newSerial, account: newAccount, realName, accountType, ownership, credentialStatus: status, hasPassword: anyCredential(status), updatedAt: now },
       affectedSubscriptions: syncedSubscriptions,
       syncFailures
     };
@@ -630,7 +963,7 @@ export async function bulkDeleteAccounts(env, accountKeys) {
     const chunk = keys.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => '?').join(',');
     const accountRows = await db.prepare(`
-      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.owner_type, a.password_encrypted,
+      SELECT a.account_serial, a.account, a.real_name, a.account_type, a.ownership, a.password_encrypted,
              a.source_subscription_id, a.created_at, a.updated_at,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='tapnow' AND c.password_encrypted<>'') AS has_tapnow,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
@@ -652,7 +985,7 @@ export async function bulkDeleteAccounts(env, accountKeys) {
         account: String(row.account || ''),
         realName: String(row.real_name || ''),
         accountType: String(row.account_type || ''),
-        ownerType: normalizeOwner(row.owner_type || '', row.account_serial || ''),
+        ownership: normalizeOwnership(row.ownership, row.account_serial),
         passwordEncrypted: String(row.password_encrypted || ''),
         sourceSubscriptionId: row.source_subscription_id ? String(row.source_subscription_id) : '',
         createdAt: row.created_at ? String(row.created_at) : '',
@@ -785,7 +1118,7 @@ export async function listAllRaw(env) {
   try {
     await ensureD1Schema(env);
     const accountsResult = await env.SUBSCRIPTIONS_DB.prepare(`
-      SELECT account_serial, account, real_name, account_type, owner_type, password_encrypted,
+      SELECT account_serial, account, real_name, account_type, ownership, password_encrypted,
              source_subscription_id, created_at, updated_at
       FROM accounts ORDER BY account_serial COLLATE NOCASE ASC, account COLLATE NOCASE ASC
     `).all();
@@ -833,7 +1166,7 @@ export async function restoreAccounts(env, accounts, options = {}) {
         account,
         realName: item.realName || '',
         accountType: item.accountType || '',
-        ownerType: item.ownerType || '',
+        ...(item.ownership !== undefined ? { ownership: item.ownership } : {}),
         credentialsEncrypted,
         legacyPasswordEncrypted: item.legacyPasswordEncrypted ?? item.passwordEncrypted ?? '',
         sourceSubscriptionId: String(item.sourceSubscriptionId || '')
@@ -844,20 +1177,4 @@ export async function restoreAccounts(env, accounts, options = {}) {
   } catch (error) {
     return { success: false, imported: 0, message: error?.message || String(error) };
   }
-}
-
-
-/** Preview only. Creation rechecks uniqueness and retries; preview does not reserve a number. */
-export async function nextAccountSerial(env, owner) {
-  if (!hasAccountsDb(env)) throw new Error('D1 数据库未绑定');
-  const value=normalizeOwner(owner);
-  if(!value) throw new Error('请选择公/私');
-  await ensureD1Schema(env);
-  const rows=await env.SUBSCRIPTIONS_DB.prepare('SELECT account_serial FROM accounts WHERE account_serial LIKE ?').bind(value+'%').all();
-  let max=0;
-  for(const row of rows.results||[]) {
-    const m=String(row.account_serial).match(/^(?:公司|个人)(\d+)[号號]$/);
-    if(m) max=Math.max(max,Number(m[1])||0);
-  }
-  return value+String(max+1).padStart(2,'0')+'号';
 }

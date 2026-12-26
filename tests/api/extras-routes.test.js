@@ -1,4 +1,3 @@
-import { VERSION } from '../../src/version.js';
 // @ts-check
 /**
  * 提醒规则 / 通知日志 / 调度日志 路由测试
@@ -14,6 +13,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
 
 import app from '../../src/app.js';
+import { VERSION } from '../../src/version.js';
 import * as subRepo from '../../src/data/subscriptions.repo.js';
 import * as remindersRepo from '../../src/data/reminders.repo.js';
 import { writeLog as writeNotifyLog } from '../../src/data/notification-logs.repo.js';
@@ -200,7 +200,7 @@ describe('POST /api/subscriptions 自动应用提醒规则', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        name: 'Netflix',
+        name: 'Netflix', customType: '开会员',
         expiryDate: '2026-12-31T00:00:00Z',
         amount: 98,
         currency: 'CNY',
@@ -223,7 +223,7 @@ describe('POST /api/subscriptions 自动应用提醒规则', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        name: 'Custom',
+        name: 'Custom', customType: '开会员',
         expiryDate: '2026-12-31T00:00:00Z',
         amount: 1,
         currency: 'CNY',
@@ -279,7 +279,7 @@ describe('GET/POST /api/categories', () => {
     await app.request('/api/subscriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ name: 'Netflix', expiryDate: '2026-12-31T00:00:00Z', category: '流媒体' })
+      body: JSON.stringify({ name: 'Netflix', customType: '开会员', expiryDate: '2026-12-31T00:00:00Z', category: '流媒体' })
     }, env);
     const res = await app.request('/api/categories', { headers: { Cookie: cookie } }, env);
     const body = await res.json();
@@ -294,7 +294,7 @@ describe('GET /api/subscriptions/:id/next-reminder', () => {
     const createRes = await app.request('/api/subscriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ name: 'Test', expiryDate: '2027-01-01T00:00:00Z', periodValue: 1, periodUnit: 'month' })
+      body: JSON.stringify({ name: 'Test', customType: '开会员', expiryDate: '2027-01-01T00:00:00Z', periodValue: 1, periodUnit: 'month' })
     }, env);
     const subId = (await createRes.json()).subscription.id;
 

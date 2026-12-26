@@ -75,7 +75,7 @@ describe('订阅生命周期 e2e', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
-          name: 'Lifecycle',
+          name: 'Lifecycle', customType: '开会员',
           expiryDate: '2026-06-08',
           periodValue: 1,
           periodUnit: 'month',

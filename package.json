@@ -1,56 +1,29 @@
 {
   "name": "subscription-manager",
-  "version": "3.3.34",
+  "version": "3.6.0",
   "description": "订阅管理系统 - 基于 Cloudflare Workers + Hono",
   "main": "src/index.js",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "echo 'No build step required for Workers runtime'",
     "setup": "node scripts/setup-kv.cjs",
-    "deploy": "node scripts/deploy.mjs",
-    "deploy:safe": "node scripts/safe-upgrade.mjs all",
+    "deploy": "npx wrangler deploy",
+    "deploy:safe": "npm run setup && npm run deploy",
     "lint": "tsc --noEmit -p jsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "setup:local-d1": "node scripts/local-d1.mjs",
-    "test:table-contract": "node --test tests/regression/contract.node.mjs",
-    "test:workflow": "node scripts/run-python-test.mjs tests/regression/workflow3319.py .",
-    "upgrade:prepare": "node scripts/safe-upgrade.mjs prepare",
-    "upgrade:stage": "node scripts/safe-upgrade.mjs stage",
-    "upgrade:finish": "node scripts/safe-upgrade.mjs finish",
-    "upgrade:resume": "node scripts/safe-upgrade.mjs resume",
-    "backup:verify": "node scripts/inspect-upgrade-backup.mjs",
-    "test:upgrade": "node --test tests/upgrade/*.test.mjs",
-    "test:syntax": "node scripts/check-syntax.mjs",
-    "deploy:check": "node scripts/check-deploy-environment.mjs",
-    "test:deploy": "node --test tests/deploy/*.test.mjs",
-    "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
-    "upgrade:download": "node scripts/deploy-cloudflare.mjs download",
-    "test:split-deploy": "node --test tests/deploy/split-*.test.mjs",
-    "test:storage": "node --test tests/storage/*.test.mjs",
-    "test:toolchain": "node scripts/check-toolchain.mjs",
-    "test:bundle": "node scripts/check-bundle.mjs",
-    "deploy:doctor": "node scripts/check-toolchain.mjs --report-only",
-    "prelint": "node scripts/repair-pages-context.mjs",
-    "repair:context": "node scripts/repair-pages-context.mjs",
-    "test:context": "node --test tests/compat/*.test.mjs",
-    "test:table-api": "node scripts/run-python-test.mjs tests/regression/api-regression.py .",
-    "test:runtime": "node scripts/check-test-runtime.mjs && node --test tests/runtime/*.test.mjs",
-    "verify:release": "node scripts/verify-release.mjs",
-    "diagnose:checkout": "node scripts/check-checkout.mjs",
-    "test:direct": "node --test tests/deploy/direct-*.test.mjs",
-    "deploy:split": "node scripts/deploy-cloudflare.mjs split",
-    "test:web-init": "node --test tests/init/*.test.mjs"
+    "setup:local-d1": "npx wrangler d1 migrations apply subscription-manager-dev --local --config wrangler.dev.toml",
+    "test:table-contract": "node --test tests/regression/contract.node.mjs"
   },
   "dependencies": {
-    "hono": "4.12.22"
+    "hono": "^4.6.14"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "0.5.41",
-    "@cloudflare/workers-types": "4.20260524.1",
-    "typescript": "5.9.3",
-    "vitest": "2.1.9",
-    "wrangler": "3.114.17"
+    "@cloudflare/vitest-pool-workers": "^0.5.40",
+    "@cloudflare/workers-types": "^4.20241218.0",
+    "typescript": "^5.7.2",
+    "vitest": "~2.1.9",
+    "wrangler": "^3.99.0"
   },
   "keywords": [
     "cloudflare-workers",
@@ -59,9 +32,5 @@
     "lunar-calendar",
     "hono"
   ],
-  "license": "MIT",
-  "engines": {
-    "node": ">=22.13.0",
-    "npm": ">=10"
-  }
+  "license": "MIT"
 }

@@ -1,4 +1,3 @@
-import { handleSubscriptionHistory } from './handlers/subscription-history.js';
 import { handleLogin, handleLogout, getUserFromRequest } from './handlers/auth.js';
 import { handleGetConfig, handleUpdateConfig } from './handlers/config.js';
 import { handleDashboardStats } from './handlers/dashboard.js';
@@ -61,12 +60,15 @@ async function handleApiRequest(request, env) {
     return handleImportBackup(request, env);
   }
 
+  // 訂閱帳本（唯讀，JWT 門禁之後）：列表與 CSV 匯出
+  if (path === '/subscription-ledger' || path === '/subscription-ledger/export') {
+    const { handleSubscriptionLedger } = await import('./handlers/subscription-ledger.js');
+    return handleSubscriptionLedger(request, env, path);
+  }
+
   // 新增路由：提醒规则 / 通知日志 / 调度日志（提醒规则 / 通知日志 / 调度日志）
   const extraResponse = await handleExtraRoutes(request, env, path);
   if (extraResponse) return extraResponse;
-
-  const historyResponse = await handleSubscriptionHistory(request, env, path);
-  if (historyResponse) return historyResponse;
 
   const accountsResponse = await handleAccounts(request, env, path);
   if (accountsResponse) return accountsResponse;

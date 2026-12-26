@@ -5,10 +5,8 @@ import adminPageHtml from './adminPage.html';
 import configPageHtml from './configPage.html';
 import dashboardPageHtml from './dashboardPage.html';
 import notifyLogsPageHtml from './notifyLogsPage.html';
-import subscriptionHistoryPageHtml from './subscriptionHistoryPage.html';
 import databasePageHtml from './databasePage.html';
-import baseDatabasePanel from './baseDatabasePanel.html';
-import baseDatabaseScript from './baseDatabaseScript.html';
+import historyPageHtml from './historyPage.html';
 
 // themeResources 需要注入到每个页面模板中
 function injectTheme(html) {
@@ -19,11 +17,11 @@ const loginPage = injectTheme(loginPageHtml);
 const adminPage = injectTheme(adminPageHtml);
 const configPage = injectTheme(configPageHtml);
 const notifyLogsPage = injectTheme(notifyLogsPageHtml);
-const subscriptionHistoryPage = injectTheme(subscriptionHistoryPageHtml);
-const databasePage = injectTheme(databasePageHtml.replace('${baseDatabasePanel}', () => baseDatabasePanel).replace('</body>', () => baseDatabaseScript+'</body>'));
+const databasePage = injectTheme(databasePageHtml);
+const historyPage = injectTheme(historyPageHtml);
 
 function dashboardPage() {
   return injectTheme(dashboardPageHtml);
 }
 
-export { loginPage, adminPage, configPage, dashboardPage, notifyLogsPage, databasePage, subscriptionHistoryPage };
+export { loginPage, adminPage, configPage, dashboardPage, notifyLogsPage, databasePage, historyPage };

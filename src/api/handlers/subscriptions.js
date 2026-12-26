@@ -1,5 +1,3 @@
-import { acceptSubscriptionRecord } from '../../data/subscription-workflow.js';
-import { ensureLedgerSeed } from '../../data/subscription-ledger.js';
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../../version.js';
 import { normalizeTableChanges, mismatchedTableFields, canonicalRules } from '../../data/table-edit-contract.js';
 import {
@@ -13,7 +11,8 @@ import {
   updatePaymentRecord,
   toggleSubscriptionStatus,
   patchSubscriptionFields,
-  syncLegacyReminderFields
+  syncLegacyReminderFields,
+  addSubscriptionRecord
 } from '../../data/subscriptions.js';
 import { getConfig } from '../../data/config.js';
 import { sendNotificationToAllChannels } from '../../services/notify/index.js';
@@ -21,7 +20,7 @@ import { lunarCalendar } from '../../core/lunar.js';
 import { formatTimeInTimezone, formatTimezoneDisplay, getTimezoneDateParts } from '../../core/time.js';
 import { formatAmount } from '../../core/currency-format.js';
 import { extractTagsFromSubscriptions } from '../utils.js';
-import { hasD1, listSubscriptionHistory, syncCurrentSubscriptions, getCurrentSubscriptionSnapshot } from '../../data/subscription-history.repo.js';
+import { hasD1, listSubscriptionHistory, getCurrentSubscriptionSnapshot } from '../../data/subscription-history.repo.js';
 import {
   SUBSCRIPTION_IMPORT_TEMPLATE_BASE64,
   SUBSCRIPTION_IMPORT_TEMPLATE_FILENAME,
@@ -68,10 +67,6 @@ function sanitizeSubscription(subscription) {
   return safe;
 }
 
-function normalizeImportText(value) {
-  return String(value == null ? '' : value).trim().toLowerCase();
-}
-
 async function importMissingAccountFromSubscription(env, subscription, metadata = {}) {
   const accountSerial = String(subscription?.accountSerial || '').trim();
   const account = String(subscription?.account || '').trim();
@@ -111,69 +106,7 @@ async function importMissingAccountFromSubscription(env, subscription, metadata 
   }
 }
 
-function makeSubscriptionImportFingerprint(subscription) {
-  const name = normalizeImportText(subscription && subscription.name);
-  const account = normalizeImportText(subscription && subscription.account);
-  const serial = normalizeImportText(subscription && subscription.accountSerial);
-  const customType = normalizeImportText(subscription && subscription.customType);
-  const expiry = normalizeImportText(subscription && subscription.expiryDate).slice(0, 10);
-  const amount = subscription && subscription.amount !== undefined && subscription.amount !== null
-    ? String(Number(subscription.amount))
-    : '';
-  const currency = normalizeImportText(subscription && subscription.currency || 'CNY');
-
-  if (name && account) return `account|${name}|${account}`;
-  if (name && serial && serial !== '配音供应商') return `serial|${name}|${serial}`;
-  return `fallback|${name}|${customType}|${expiry}|${amount}|${currency}`;
-}
-
-
 const IMPORT_ROWS_PER_REQUEST = 6;
-
-async function loadExistingImportFingerprints(env) {
-  const subRepo = await import('../../data/subscriptions.repo.js');
-
-  if (hasD1(env)) {
-    try {
-      const result = await env.SUBSCRIPTIONS_DB.prepare(`
-        SELECT name, account, account_serial, custom_type, expiry_date, amount, currency
-        FROM subscriptions_current
-      `).all();
-      const d1Rows = result.results || [];
-      const fingerprints = new Set(d1Rows.map((row) => makeSubscriptionImportFingerprint({
-        name: row.name,
-        account: row.account,
-        accountSerial: row.account_serial,
-        customType: row.custom_type,
-        expiryDate: row.expiry_date,
-        amount: row.amount,
-        currency: row.currency
-      })));
-
-      // 只读一次 KV 索引做一致性检查。若旧版批量导入曾在“KV 已写入、
-      // D1 镜像尚未写入”时触发子请求上限，则两边数量会不同。
-      // 这种情况下读取一次 KV 当前记录并顺手修复 D1，避免重新导入产生重复。
-      const ids = await subRepo.listIds(env);
-      if (ids.length === d1Rows.length) return fingerprints;
-
-      console.warn(`[subscription-import] 检测到 KV/D1 数量不一致（KV=${ids.length}, D1=${d1Rows.length}），执行轻量修复`);
-      const kvRows = await subRepo.listAll(env);
-      for (const row of kvRows) fingerprints.add(makeSubscriptionImportFingerprint(row));
-      await syncCurrentSubscriptions(env, kvRows, { replace: false, recordHistory: false });
-      return fingerprints;
-    } catch (error) {
-      console.warn('[subscription-import] D1 指纹查询失败，回退 KV 轻量读取:', error?.message || error);
-    }
-  }
-
-  try {
-    const rows = await subRepo.listAll(env);
-    return new Set(rows.map(makeSubscriptionImportFingerprint));
-  } catch (error) {
-    console.error('[subscription-import] 读取现有订阅指纹失败:', error);
-    return new Set();
-  }
-}
 
 async function applyImportReminderLegacy(subscription) {
   if (!Array.isArray(subscription?.reminderRules) || subscription.reminderRules.length === 0) return subscription;
@@ -335,17 +268,19 @@ async function handleSubscriptions(request, env, path) {
     }
 
     const results = [];
-    let imported = 0;
+    let created = 0;
+    let updated = 0;
+    let historyOnly = 0;
+    let duplicates = 0;
+    let conflicts = 0;
     let failed = 0;
-    let skipped = 0;
     let accountDbCreated = 0;
     let accountDbExisting = 0;
     let accountDbSkipped = 0;
     let accountDbFailed = 0;
     const accountDbResults = [];
-    // v3.3.19: each accepted row is a business event; membership updates current,
-    // other types append to history only. Do not skip same name/account anymore.
-    const batchId=String(payload?.batchId || crypto.randomUUID());
+    const subRepo = await import('../../data/subscriptions.repo.js');
+    const existingSubscriptions = await subRepo.listAll(env);
 
     async function collectAccountDatabaseResult(subscription, sourceRow, sourceStatus) {
       if (!importAccountsToDatabase) return null;
@@ -363,47 +298,57 @@ async function handleSubscriptions(request, env, path) {
       const sourceRow = raw && Number(raw.__sourceRow) > 0 ? Number(raw.__sourceRow) : index + 2;
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         failed += 1;
-        results.push({ row: sourceRow, success: false, message: '该行数据格式无效' });
+        results.push({ row: sourceRow, success: false, action: 'failed', outcome: 'failed', message: '该行数据格式无效' });
         continue;
       }
 
       const { __sourceRow: _sourceRow, ...rawSubscription } = raw;
       const subscription = await applyImportReminderLegacy(rawSubscription);
-      const result = await acceptSubscriptionRecord(subscription, env, {
-        source: 'import', operationId: raw.__operationId || `${batchId}:${sourceRow}`
+      const result = await addSubscriptionRecord(subscription, env, {
+        source: 'excel_import', sourceRow, existingSubscriptions
       });
+      const action = result.outcome || (result.success ? 'created' : 'failed');
 
-      if (result.success && result.subscription) {
-        // Reminder snapshot is committed with the workflow; history-only rows have no active reminder.
-        imported += 1;
+      if (result.success && action === 'created') {
+        created += 1;
+        await persistCreatedReminderRules(env, result.subscription.id, subscription.reminderRules, { syncLegacy: false });
+      } else if (result.success && action === 'updated') updated += 1;
+      else if (result.success && action === 'history_only') historyOnly += 1;
+      else if (action === 'duplicate') duplicates += 1;
+      else if (action === 'conflict') conflicts += 1;
+      else failed += 1;
 
-        const accountDatabase = await collectAccountDatabaseResult(result.subscription, sourceRow, 'subscription_created');
-        results.push({
-          row: sourceRow,
-          success: true,
-          id: result.subscription.id,
-          historyId: result.historyId, historyOnly: result.historyOnly, updated: result.updated, replayed: !!result.replayed,
-          metadataWarnings: result.metadataWarnings || [],
-          name: result.subscription.name,
-          ...(accountDatabase ? { accountDatabase } : {})
-        });
-      } else {
-        failed += 1;
-        results.push({
-          row: sourceRow,
-          success: false,
-          name: subscription.name || '',
-          message: result.message || '导入失败'
-        });
-      }
+      const accountTarget = result.subscription || subscription;
+      const accountDatabase = action === 'failed' || action === 'conflict'
+        ? null
+        : await collectAccountDatabaseResult(accountTarget, sourceRow, action);
+      results.push({
+        row: sourceRow,
+        success: result.success && action !== 'duplicate',
+        action,
+        outcome: action,
+        ...(action === 'duplicate' ? { skipped: true } : {}),
+        ...(result.subscription ? { id: result.subscription.id } : {}),
+        name: result.subscription?.name || subscription.name || '',
+        ...(result.message ? { message: result.message } : {}),
+        ...(result.matches ? { matches: result.matches } : {}),
+        ...(result.ledgerFailed ? { ledgerFailed: true } : {}),
+        ...(accountDatabase ? { accountDatabase } : {})
+      });
     }
 
+    const imported = created + updated + historyOnly;
     return new Response(JSON.stringify({
-      success: failed === 0,
-      partial: imported > 0 && (failed > 0 || skipped > 0),
+      success: failed === 0 && conflicts === 0,
+      partial: imported > 0 && (failed > 0 || duplicates > 0 || conflicts > 0),
       imported,
+      created,
+      updated,
+      historyOnly,
+      skippedDuplicate: duplicates,
+      conflicts,
       failed,
-      skipped,
+      skipped: duplicates,
       total: rows.length,
       results,
       accountDatabase: {
@@ -415,7 +360,7 @@ async function handleSubscriptions(request, env, path) {
         results: accountDbResults
       }
     }), {
-      status: imported > 0 || (failed === 0 && skipped > 0) ? 200 : 400,
+      status: imported > 0 || duplicates > 0 || conflicts > 0 ? 200 : 400,
       headers: { 'Content-Type': 'application/json' }
     });
   }
@@ -604,7 +549,6 @@ async function handleSubscriptions(request, env, path) {
 
   if (path === '/subscriptions') {
     if (method === 'GET') {
-      await ensureLedgerSeed(env);
       const subscriptions = await getAllSubscriptions(env);
       const safeSubscriptions = subscriptions.map(sanitizeSubscription);
       return new Response(JSON.stringify(safeSubscriptions), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -621,23 +565,31 @@ async function handleSubscriptions(request, env, path) {
         );
       }
       const importAccountToDatabase = subscription?.importAccountToDatabase === true;
-      const { importAccountToDatabase: _importAccountToDatabase, ...subscriptionData } = subscription || {};
-      const result = await acceptSubscriptionRecord(subscriptionData, env, {
-        operationId:request.headers.get('Idempotency-Key') || subscriptionData.__operationId,source:'create'
+      const clientRequestId = typeof subscription?.clientRequestId === 'string' ? subscription.clientRequestId : null;
+      const { importAccountToDatabase: _importAccountToDatabase, clientRequestId: _clientRequestId, ...subscriptionData } = subscription || {};
+      const result = await addSubscriptionRecord(subscriptionData, env, {
+        source: 'manual_create', clientRequestId
       });
-      // 创建成功后写入提醒规则，并同步 legacy 提醒字段（列表展示依赖）
       let accountDatabase = null;
-      if (result.success && result.subscription) {
-        // Active reminder configuration is part of the workflow commit.
-        if (importAccountToDatabase) {
-          accountDatabase = await importMissingAccountFromSubscription(env, result.subscription, { sourceStatus: 'manual_create' });
-        }
+      if (result.success && result.outcome === 'created' && result.subscription) {
+        await persistCreatedReminderRules(env, result.subscription.id, subscriptionData.reminderRules, { syncLegacy: false });
       }
-      const responseResult = result.success && result.subscription
-        ? { ...result, subscription: sanitizeSubscription(result.subscription), ...(accountDatabase ? { accountDatabase } : {}) }
-        : result;
+      if (result.success && importAccountToDatabase) {
+        accountDatabase = await importMissingAccountFromSubscription(
+          env, result.subscription || subscriptionData, { sourceStatus: result.outcome || 'manual_create' }
+        );
+      }
+      const responseResult = {
+        ...result,
+        action: result.outcome,
+        ...(result.subscription ? { subscription: sanitizeSubscription(result.subscription) } : {}),
+        ...(accountDatabase ? { accountDatabase } : {})
+      };
+      const status = !result.success
+        ? (result.outcome === 'conflict' ? 409 : result.code === 'ledger_unavailable' ? 503 : 400)
+        : result.outcome === 'created' ? 201 : 200;
       return new Response(JSON.stringify(responseResult), {
-        status: result.success ? 201 : 400,
+        status,
         headers: { 'Content-Type': 'application/json' }
       });
     }
@@ -819,17 +771,24 @@ async function handleSubscriptions(request, env, path) {
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      const result = await updateSubscription(id, subscription, env);
+      const result = await updateSubscription(id, subscription, env, { preserveEnteredDates: true });
       // 与创建路径对称：若 body 带 reminderRules 则整体替换并同步 legacy
       if (result.success && Array.isArray(subscription.reminderRules)) {
         try {
           const remindersRepo = await import('../../data/reminders.repo.js');
           const { syncLegacyReminderFields } = await import('../../data/subscriptions.js');
           const rules = subscription.reminderRules.map(remindersRepo.normalizeRule);
+          const existingRules = await remindersRepo.listForSubscription(env, id);
+          const stripRuleIds = (list) => list.map(({ id: _ruleId, ...rest }) => rest);
+          const rulesUnchanged = JSON.stringify(stripRuleIds(existingRules)) === JSON.stringify(stripRuleIds(rules));
+          if (result.unchanged && rulesUnchanged) {
+            // Fully unchanged edit: do not rewrite reminder rules or legacy fields.
+          } else {
           await remindersRepo.replaceForSubscription(env, id, rules);
           // 使用本请求刚写入的订阅对象，避免 KV 最终一致性导致立即回读旧值并覆盖本次更新。
           const synced = await syncLegacyReminderFields(env, id, rules, result.subscription);
           if (synced) result.subscription = synced;
+          }
         } catch (err) {
           console.error('[subscriptions] 更新提醒规则失败（订阅本体已更新）:', err);
         }

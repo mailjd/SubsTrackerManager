@@ -1,5 +1,0 @@
-
-> subscription-manager@3.3.34 test
-> vitest run
-
-sh: 1: vitest: not found

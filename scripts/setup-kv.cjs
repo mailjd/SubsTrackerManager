@@ -105,8 +105,32 @@ function updateWranglerToml(prodId, previewId, d1Id) {
   fs.writeFileSync(WRANGLER_TOML, content, 'utf8');
 }
 
+function reconcileAppliedMigrations() {
+  // 旧版运行时可能已直接建好 0004-0006 的结构但未写入 d1_migrations，
+  // 直接 apply 会因 duplicate column 失败。先按实际结构补登已生效的 migration。
+  const checks = [
+    ['0004_account_profiles_credentials.sql',
+      "EXISTS (SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'real_name')"],
+    ['0005_account_database_backups.sql',
+      "EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_database_backups')"],
+    ['0006_voice_supplier_duplicate_serial.sql',
+      "EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_accounts_serial_unique_except_voice_supplier')"],
+  ];
+  const sql = checks.map(([name, cond]) =>
+    `INSERT INTO d1_migrations (name, applied_at) SELECT '${name}', datetime('now') ` +
+    `WHERE ${cond} AND NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name = '${name}');`
+  ).join(' ');
+  try {
+    wrangler(['d1', 'execute', D1_DATABASE_NAME, '--remote', '--command', sql]);
+    console.log('[setup] 已核对 d1_migrations 记录');
+  } catch (e) {
+    console.log('[setup] d1_migrations 核对跳过（新库或无记录表）:', e.message);
+  }
+}
+
 function applyD1Migrations() {
   if (!fs.existsSync(MIGRATIONS_DIR)) return;
+  reconcileAppliedMigrations();
   console.log('[setup] 应用 D1 migrations...');
   wrangler(['d1', 'migrations', 'apply', D1_DATABASE_NAME, '--remote'], { inherit: true });
 }

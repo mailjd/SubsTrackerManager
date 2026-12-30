@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.9">
+  <meta name="substracker-build" content="3.6.10">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -709,7 +709,7 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.9</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.10</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
@@ -935,8 +935,8 @@
               <label for="subscriptionMode" class="block text-sm font-medium text-gray-700">订阅模式</label>
             </div>
             <select id="subscriptionMode" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white h-10">
-              <option value="cycle" selected>📅 循环订阅</option>
-              <option value="reset">⏳ 到期重置</option>
+              <option value="cycle">📅 循环订阅</option>
+              <option value="reset" selected>⏳ 到期重置</option>
             </select>
             <p class="mt-1 text-xs text-gray-500 leading-relaxed">
               <strong>循环</strong>：未过期续订时从当前到期日接续（如会员续费）；
@@ -1089,7 +1089,7 @@
                   </label>
                   
                   <label class="inline-flex items-center cursor-pointer select-none group">
-                    <input type="checkbox" id="autoRenew" checked 
+                    <input type="checkbox" id="autoRenew" 
                       class="form-checkbox h-5 w-5 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500 transition duration-150 ease-in-out">
                     <span class="ml-2 text-sm text-gray-700 font-medium group-hover:text-indigo-700">自动续订</span>
                   </label>
@@ -1608,7 +1608,9 @@ const lunarBiz = {
       updateLunarDisplay('expiryDate', 'expiryDateLunar');
 
       // 保存用户偏好
-      localStorage.setItem('showLunar', showLunar.checked);
+      localStorage.setItem('showLunarV2', showLunar.checked);
+      const listEl = document.getElementById('listShowLunar');
+      if (listEl) listEl.checked = showLunar.checked;
     }
 
     function loadLunarPreference() {
@@ -1617,20 +1619,18 @@ const lunarBiz = {
         return;
       }
       
-      const saved = localStorage.getItem('showLunar');
-      if (saved !== null) {
-        showLunar.checked = saved === 'true';
-      } else {
-        showLunar.checked = true; // 默认显示
-      }
+      const saved = localStorage.getItem('showLunarV2');
+      // v03.06.10：默認不勾選；舊 showLunar 會被舊默認自動寫入 true，故換 key 重置
+      showLunar.checked = saved === 'true';
       toggleLunarDisplay();
     }
 
     function handleListLunarToggle() {
       const listShowLunar = document.getElementById('listShowLunar');
-      // 保存用户偏好
-      localStorage.setItem('showLunar', listShowLunar.checked);
-      // 重新加载订阅记录以应用农历显示设置
+      if (!listShowLunar) return;
+      localStorage.setItem('showLunarV2', listShowLunar.checked);
+      const formEl = document.getElementById('showLunar');
+      if (formEl) formEl.checked = listShowLunar.checked;
       renderSubscriptionTable();
     }
 
@@ -2947,6 +2947,12 @@ const lunarBiz = {
     if (originalViewBtn) originalViewBtn.addEventListener('click', () => { setSubscriptionViewMode('original'); renderSubscriptionTable(); });
     if (tableViewBtn) tableViewBtn.addEventListener('click', () => { setSubscriptionViewMode('table'); renderSubscriptionTable(); });
     if (cardViewBtn) cardViewBtn.addEventListener('click', () => { setSubscriptionViewMode('card'); renderSubscriptionTable(); });
+    const listShowLunarEl = document.getElementById('listShowLunar');
+    if (listShowLunarEl && !listShowLunarEl.dataset.bound) {
+      listShowLunarEl.dataset.bound = 'true';
+      listShowLunarEl.checked = localStorage.getItem('showLunarV2') === 'true';
+      listShowLunarEl.addEventListener('change', handleListLunarToggle);
+    }
     const uniqueAccountToggle = document.getElementById('uniqueAccountToggle');
     if (uniqueAccountToggle) {
       uniqueAccountToggle.checked = uniqueAccountOnly;
@@ -3021,13 +3027,8 @@ const lunarBiz = {
     async function loadSubscriptions(showLoading = true) {
       try {
         const listShowLunar = document.getElementById('listShowLunar');
-        const saved = localStorage.getItem('showLunar');
         if (listShowLunar) {
-          if (saved !== null) {
-            listShowLunar.checked = saved === 'true';
-          } else {
-            listShowLunar.checked = true;
-          }
+          listShowLunar.checked = localStorage.getItem('showLunarV2') === 'true';
         }
 
         const tbody = document.getElementById('subscriptionsBody');
@@ -3728,11 +3729,14 @@ const lunarBiz = {
       document.getElementById('reminderValue').value = '1';
       document.getElementById('reminderUnit').value = 'day';
       document.getElementById('isActive').checked = true;
-      document.getElementById('autoRenew').checked = true;
+      // v03.06.10 新增默認：到期重置、自動續訂不勾、顯示農曆不勾
+      document.getElementById('subscriptionMode').value = 'reset';
+      document.getElementById('autoRenew').checked = false;
+      document.getElementById('autoRenew').disabled = false;
       const endOfMonthEl = document.getElementById('endOfMonth');
       if (endOfMonthEl) endOfMonthEl.checked = false;
 
-      loadLunarPreference();
+      document.getElementById('showLunar').checked = false;
       // 載入鎖期間 calculateExpiryDate() 會直接 return，改用純函數算預設到期日，
       // 保持新增預設（今天 + 1 個月）不變，又不觸發載入期重算。
       const defaultExpiry = calculateSubscriptionExpiryValue(

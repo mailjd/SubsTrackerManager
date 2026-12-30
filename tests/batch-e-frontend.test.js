@@ -179,7 +179,7 @@ describe('Batch E 唯讀與跳脫', () => {
     expect(html).toContain("escapeHtml(message || '未知錯誤')");
   });
 
-  it('Admin 只讀、SuperAdmin 可編輯/刪除（v03.06.09 需求8）', () => {
+  it('Admin 只讀、SuperAdmin 可編輯/刪除（v03.06.10 需求8）', () => {
     expect(html).toContain('ledger-row-edit');
     expect(html).toContain('ledger-row-delete');
     expect(html).toContain("ApiClient.put('/api/subscription-ledger/'");

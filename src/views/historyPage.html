@@ -241,6 +241,30 @@
     </div>
   </div>
 
+  <!-- v03.06.10 需求3：SuperAdmin 二級密碼彈窗（同 Database 帳號庫，type=password 遮蔽） -->
+  <div id="historySuperAdminModal" class="fixed inset-0 z-[110] hidden bg-gray-900 bg-opacity-50 overflow-y-auto">
+    <div class="relative max-w-md mx-4 md:mx-auto my-24 bg-white rounded-xl shadow-2xl overflow-hidden">
+      <div class="px-6 py-5 border-b border-gray-200 flex items-start justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-gray-900"><i class="fas fa-user-shield text-yellow-600 mr-2"></i>SuperAdmin mode</h2>
+          <p class="text-sm text-gray-500 mt-1">输入二级密码后，30 分钟内允许编辑/刪除訂閱歷史記錄。</p>
+        </div>
+        <button id="closeHistorySuperAdminModal" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="关闭"><i class="fas fa-times text-xl"></i></button>
+      </div>
+      <form id="historySuperAdminForm" class="p-6 space-y-4">
+        <div>
+          <label for="historySuperAdminPassword" class="block text-sm font-medium text-gray-700 mb-1">二级密码</label>
+          <input id="historySuperAdminPassword" type="password" required autocomplete="current-password" class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-200 focus:border-yellow-500 bg-white" placeholder="请输入 SuperAdmin 二级密码">
+        </div>
+        <div id="historySuperAdminError" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></div>
+        <div class="flex justify-end gap-3 pt-2">
+          <button id="cancelHistorySuperAdminBtn" type="button" class="px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">取消</button>
+          <button id="unlockHistorySuperAdminBtn" type="submit" class="px-4 py-2.5 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium"><i class="fas fa-unlock-alt mr-2"></i>解锁</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- v03.06.09 需求8：SuperAdmin 編輯訂閱歷史記錄 -->
   <div id="ledgerEditModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
@@ -553,15 +577,36 @@
         renderRows(state.items);
         return;
       }
-      var password = prompt('請輸入 SuperAdmin 二級密碼');
+      openHistorySuperAdminModal();
+    }
+    function openHistorySuperAdminModal() {
+      var input = document.getElementById('historySuperAdminPassword');
+      var err = document.getElementById('historySuperAdminError');
+      if (input) input.value = '';
+      if (err) { err.textContent = ''; err.classList.add('hidden'); }
+      document.getElementById('historySuperAdminModal').classList.remove('hidden');
+      if (input) setTimeout(function () { input.focus(); }, 50);
+    }
+    function closeHistorySuperAdminModal() {
+      var input = document.getElementById('historySuperAdminPassword');
+      if (input) input.value = '';
+      document.getElementById('historySuperAdminModal').classList.add('hidden');
+    }
+    async function submitHistorySuperAdmin(e) {
+      e.preventDefault();
+      var input = document.getElementById('historySuperAdminPassword');
+      var err = document.getElementById('historySuperAdminError');
+      var password = input ? input.value : '';
       if (!password) return;
       try {
         await ApiClient.post('/api/accounts/superadmin/unlock', { password: password });
+        closeHistorySuperAdminModal();
         state.superAdmin = true;
         updateSuperAdminUi();
         renderRows(state.items);
-      } catch (err) {
-        alert('進入 SuperAdmin 失敗：' + err.message);
+      } catch (e2) {
+        if (err) { err.textContent = '進入 SuperAdmin 失敗：' + e2.message; err.classList.remove('hidden'); }
+        if (input) { input.value = ''; input.focus(); }
       }
     }
     var editingLedgerId = '';
@@ -638,6 +683,9 @@
     document.getElementById('resetBtn').addEventListener('click', resetFilters);
     document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
     document.getElementById('historySuperAdminBtn').addEventListener('click', toggleSuperAdmin);
+    document.getElementById('historySuperAdminForm').addEventListener('submit', submitHistorySuperAdmin);
+    document.getElementById('cancelHistorySuperAdminBtn').addEventListener('click', closeHistorySuperAdminModal);
+    document.getElementById('closeHistorySuperAdminModal').addEventListener('click', closeHistorySuperAdminModal);
     document.getElementById('ledgerEditCancelBtn').addEventListener('click', closeLedgerEdit);
     document.getElementById('ledgerEditSaveBtn').addEventListener('click', saveLedgerEdit);
     document.getElementById('historyBody').addEventListener('click', function (e) {

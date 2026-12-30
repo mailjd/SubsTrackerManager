@@ -297,7 +297,7 @@ describe('Batch I 訂閱勾選新增帳號（Admin 唯一例外路徑）', () =>
     expect(await getByAccount(d1Env, 'new@x')).toBeNull();
     // 勾選路徑（upsert 直寫 repo）新建：狀態預設生效、公/私含有推斷、updated_at 最新排最頂
     await upsert(d1Env, { accountSerial: 'OLD1', account: 'old@x' });
-    await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 1100));
     await upsert(d1Env, { accountSerial: 'NEW公司1', account: 'new@x', realName: '', accountType: '' },
       { action: 'subscription_opt_in_import' });
     const created = await getByAccount(d1Env, 'new@x');

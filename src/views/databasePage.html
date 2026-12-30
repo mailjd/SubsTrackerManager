@@ -177,7 +177,7 @@
               <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Database · 基礎資料庫</h1>
               <span class="inline-flex items-center rounded-full bg-gray-50 text-indigo-700 px-2.5 py-1 text-xs font-semibold">Menu Options</span>
             </div>
-            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">統一管理訂閱名稱、會員級別、使用人、訂閱類型與分類標籤，與訂閱記錄頁「管理菜單」共用同一份資料。普通 Admin 即可新增、編輯、刪除，不需進入 SuperAdmin mode；編輯或刪除只影響菜單選項，不會修改已有訂閱記錄。全部類別不顯示操作欄與最後修改時間；選擇個別類別顯示操作欄（編輯/刪除）與每項最後修改時間，使用人名字右擊選單可標記/取消標記刪除線（被標記人員不會加載到新增訂閱使用人下拉）。兩種視圖均可雙擊單格編輯（空值刪除、異動確認保存）、雙擊空格直接新增到該欄類別，或進入批量編輯模式統一保存。</p>
+            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">統一管理訂閱名稱、會員級別、使用人、訂閱類型與分類標籤，與訂閱記錄頁「管理菜單」共用同一份資料。普通 Admin 即可新增、編輯、刪除，不需進入 SuperAdmin mode；編輯或刪除只影響菜單選項，不會修改已有訂閱記錄。全部類別不顯示操作欄與最後修改時間；選擇個別類別顯示操作欄（編輯/刪除）與每項最後修改時間，使用人名字右擊選單可標記/取消標記刪除線（被標記人員移到列表最後、名字加（已標記_原序號）、序號欄留空，取消標記插回原序號；不會加載到新增訂閱使用人下拉）。兩種視圖均可雙擊單格編輯（空值刪除、異動確認保存）、雙擊空格直接新增到該欄類別，或進入批量編輯模式統一保存。</p>
           </div>
         </div>
       </section>
@@ -1093,8 +1093,18 @@
     function formatBasicSeq(n) {
       return String(n).padStart(3, '0');
     }
+    // v03.06.15：已標記使用人顯示名（後綴只加在顯示層，儲存原名不變，
+    // 不影響訂閱引用）；原序號來自後端 originalSerial（原列表位置）。
+    function basicMarkedUserLabel(item) {
+      const serial = Number(item && item.originalSerial);
+      return String((item && item.value) || '') + '（已標記_' +
+        (Number.isFinite(serial) && serial > 0 ? formatBasicSeq(serial) : '—') + '）';
+    }
     function basicZipRows(items) {
-      const lists = BASIC_MENU_GROUPS.map((g) => items.filter((item) => item.group === g.key));
+      // v03.06.15：已標記使用人不參與 zip，移到表格最後逐行顯示
+      // （按原序號排序，序號欄留空）；未標記使用人與其他組照常 zip。
+      const lists = BASIC_MENU_GROUPS.map((g) => items.filter((item) =>
+        item.group === g.key && !(g.key === 'users' && item.strikethrough)));
       const max = Math.max(0, ...lists.map((list) => list.length));
       const rows = [];
       for (let i = 0; i < max; i++) {
@@ -1109,14 +1119,32 @@
         });
         rows.push({ cells, updatedAt });
       }
+      items
+        .filter((item) => item.group === 'users' && item.strikethrough)
+        .slice()
+        .sort((a, b) => (Number(a.originalSerial) || 0) - (Number(b.originalSerial) || 0) ||
+          (a.sortOrder - b.sortOrder))
+        .forEach((item) => rows.push({
+          cells: { users: item }, updatedAt: item.updatedAt || null, markedUserRow: true
+        }));
       return rows;
     }
     // 全部類別 = zip 五欄；個別類別 = 該組逐項成行（單欄聚焦 + 操作欄）
     function basicDisplayRows(filterGroup) {
       if (filterGroup === 'all') return basicZipRows(basicMenuItems);
-      return basicMenuItems
-        .filter((item) => item.group === filterGroup)
-        .map((item) => ({ cells: { [filterGroup]: item }, updatedAt: item.updatedAt || null }));
+      const list = basicMenuItems.filter((item) => item.group === filterGroup);
+      // v03.06.15：個別使用人類別同全部類別一致——未標記在前（序號連續），
+      // 已標記按原序號移到最後、序號欄留空；取消標記自動插回原序號。
+      const ordered = filterGroup === 'users'
+        ? [...list.filter((item) => !item.strikethrough),
+           ...list.filter((item) => item.strikethrough)
+             .sort((a, b) => (Number(a.originalSerial) || 0) - (Number(b.originalSerial) || 0))]
+        : list;
+      return ordered.map((item) => ({
+        cells: { [filterGroup]: item },
+        updatedAt: item.updatedAt || null,
+        markedUserRow: filterGroup === 'users' && !!item.strikethrough
+      }));
     }
     function basicCurrentFilterGroup() {
       const el = document.getElementById('basicMenuGroupFilter');
@@ -1454,24 +1482,33 @@
           value: String((item && item.value) == null ? '' : item.value),
           sortOrder: Number(item && item.sortOrder) || 0,
           updatedAt: (item && item.updatedAt) || null,
-          strikethrough: !!(item && item.strikethrough)
+          strikethrough: !!(item && item.strikethrough),
+          originalSerial: Number(item && item.originalSerial) > 0 ? Number(item.originalSerial) : null
         }));
       } else if (data && data.menus && typeof data.menus === 'object') {
         // 後端未回 items 時的 fallback：由 menus 陣列順序推導排序，時間未知。
         BASIC_MENU_GROUPS.forEach(({ key }) => {
           const values = Array.isArray(data.menus[key]) ? data.menus[key] : [];
           values.forEach((value, index) => {
-            items.push({ group: key, value: String(value == null ? '' : value), sortOrder: index, updatedAt: null, strikethrough: false });
+            items.push({ group: key, value: String(value == null ? '' : value), sortOrder: index, updatedAt: null, strikethrough: false, originalSerial: null });
           });
         });
       }
       const groupOrder = new Map(BASIC_MENU_GROUPS.map((item, index) => [item.key, index]));
-      return items
+      const sorted = items
         .filter((item) => groupOrder.has(item.group) && item.value !== '')
         .sort((a, b) =>
           (groupOrder.get(a.group) - groupOrder.get(b.group)) ||
           (a.sortOrder - b.sortOrder) ||
           a.value.localeCompare(b.value));
+      // 後端未回 originalSerial 時以原列表位置推導（舊已標記同理）
+      let userRank = 0;
+      sorted.forEach((item) => {
+        if (item.group !== 'users') return;
+        userRank += 1;
+        if (!item.originalSerial) item.originalSerial = userRank;
+      });
+      return sorted;
     }
 
     function formatBasicMenuUpdatedAt(value) {
@@ -1505,6 +1542,8 @@
         return BASIC_MENU_GROUPS.some((g) => {
           const item = row.cells[g.key];
           return item && (item.value.toLowerCase().includes(keyword) ||
+            (g.key === 'users' && item.strikethrough &&
+              basicMarkedUserLabel(item).toLowerCase().includes(keyword)) ||
             g.label.toLowerCase().includes(keyword));
         });
       });
@@ -1540,6 +1579,7 @@
         applyBasicLayout();
         return;
       }
+      let basicSeqCounter = 0;
       body.innerHTML = visibleRows.map((row, rowIndex) => {
         const groupCells = BASIC_MENU_GROUPS.map((g) => {
           const item = row.cells[g.key];
@@ -1559,12 +1599,18 @@
           const marked = g.key === 'users' && item.strikethrough;
           const strikeAttrs = g.key === 'users' ? ' data-basic-strikethrough="' + (marked ? '1' : '0') + '"' : '';
           return '<td data-basic-col="' + g.key + '" data-label="' + g.label + '" class="basic-value-cell px-4 py-3 text-sm break-all font-medium cursor-pointer ' +
-            (marked ? 'text-gray-400 line-through' : 'text-gray-900') + '" title="雙擊編輯（空值刪除，異動確認後保存）' +
-            (g.key === 'users' ? (marked ? '；右擊取消標記刪除線（已標記，新增訂閱不會加載此人）' : '；右擊標記刪除線') : '') + '"' + cellAttrs + strikeAttrs + '>' +
-            escapeHtml(item.value) + (marked ? ' <span class="text-xs no-underline inline-block">(已標記)</span>' : '') + '</td>';
+            (marked ? 'text-gray-400 line-through' : 'text-gray-900') + '" title="雙擊編輯（空值刪除，異動確認保存）' +
+            (g.key === 'users' ? (marked ? '；右擊取消標記刪除線並插回原序號（新增訂閱不會加載此人）' : '；右擊標記刪除線並移到最後') : '') + '"' + cellAttrs + strikeAttrs + '>' +
+            (marked
+              ? escapeHtml(item.value) + '<span class="text-xs no-underline inline-block">（已標記_' +
+                formatBasicSeq(Number(item.originalSerial) || 0) + '）</span>'
+              : escapeHtml(item.value)) + '</td>';
         }).join('');
-        // 序號 3 字元（001、002……999，超過自然 1000+）；全部類別不顯示操作欄
-        const seqCell = '<td data-basic-col="seq" data-label="序號" class="px-3 py-3 text-sm text-center text-gray-500 tabular-nums">' + formatBasicSeq(rowIndex + 1) + '</td>';
+        // 序號 3 字元（001、002……999，超過自然 1000+）；全部類別不顯示操作欄。
+        // v03.06.15：已標記使用人行序號欄留空（原序號已加入名字後綴），
+        // 未標記行序號連續編號。
+        const seqCell = '<td data-basic-col="seq" data-label="序號" class="px-3 py-3 text-sm text-center text-gray-500 tabular-nums">' +
+          (row.markedUserRow ? '' : formatBasicSeq(++basicSeqCounter)) + '</td>';
         let actionsCell = '';
         if (filterGroup !== 'all' && row.cells[filterGroup]) {
           const item = row.cells[filterGroup];
@@ -1879,13 +1925,15 @@
     }
     // v03.06.09 需求6：標記/撤銷使用人刪除線
     async function toggleBasicUserStrikethrough(name, marked) {
+      const item = basicMenuItems.find((entry) => entry.group === 'users' && entry.value === name);
+      const serial = item && item.originalSerial ? formatBasicSeq(item.originalSerial) : '';
       await basicMenuWrite(() => api('/api/menu-options/strikethrough', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, marked })
       }), marked
-        ? '已標記「' + name + '」刪除線，新增訂閱不會加載此人'
-        : '已撤銷「' + name + '」刪除線標記');
+        ? '已標記「' + name + '」刪除線並移到最後（已標記_' + serial + '），新增訂閱不會加載此人'
+        : '已取消「' + name + '」標記，插回原序號 ' + serial);
     }
     // v03.06.09 調整：使用人名字右擊選單標記/取消標記刪除線
     // （全部類別與個別類別的使用人欄均支援；其他欄位保持瀏覽器預設選單）
@@ -1902,8 +1950,10 @@
       menu.className = 'db-table-sort-menu';
       menu.style.width = '200px';
       menu.setAttribute('role', 'menu');
+      const menuItem = basicMenuItems.find((entry) => entry.group === 'users' && entry.value === name);
       menu.innerHTML =
-        '<div class="px-2.5 py-1.5 text-xs text-gray-500 break-all">' + escapeHtml(name) + '</div>' +
+        '<div class="px-2.5 py-1.5 text-xs text-gray-500 break-all">' +
+        escapeHtml(marked && menuItem ? basicMarkedUserLabel(menuItem) : name) + '</div>' +
         '<button type="button" role="menuitem" data-basic-strike-toggle="' + (marked ? '0' : '1') + '"' +
         (basicMenuBusy ? ' disabled' : '') + '><i class="fas ' + (marked ? 'fa-undo' : 'fa-strikethrough') + ' mr-2"></i>' +
         (marked ? '取消標記刪除線' : '標記刪除線') + '</button>';

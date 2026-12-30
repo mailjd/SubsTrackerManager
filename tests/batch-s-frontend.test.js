@@ -1,4 +1,4 @@
-// Batch S 前端測試（v03.06.14 保存鍵默認與取消同色，dirty 先橙紅）
+// Batch S 前端測試（v03.06.15 保存鍵默認與取消同色，dirty 先橙紅）
 import { describe, it, expect } from 'vitest';
 import { VERSION, DISPLAY_VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -20,13 +20,13 @@ function colorClasses(cls) {
 }
 
 describe('Batch S 版本', () => {
-  it('3.6.14 三處同步，顯示 v03.06.14', () => {
-    expect(VERSION).toBe('3.6.14');
-    expect(DISPLAY_VERSION).toBe('v03.06.14');
+  it('3.6.15 三處同步，顯示 v03.06.15', () => {
+    expect(VERSION).toBe('3.6.15');
+    expect(DISPLAY_VERSION).toBe('v03.06.15');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.14"');
-    expect(packageJson.version).toBe('3.6.14');
-    expect(readmeMd).not.toContain('3.6.14');
+    expect(admin).toContain('content="3.6.15"');
+    expect(packageJson.version).toBe('3.6.15');
+    expect(readmeMd).not.toContain('3.6.15');
   });
 });
 

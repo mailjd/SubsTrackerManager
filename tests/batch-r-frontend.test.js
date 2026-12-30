@@ -1,4 +1,4 @@
-// Batch R 前端測試（v03.06.14 兩項）
+// Batch R 前端測試（v03.06.15 兩項）
 import { describe, it, expect } from 'vitest';
 import { VERSION, DISPLAY_VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -11,13 +11,13 @@ import packageJson from '../package.json';
 import readmeMd from '../README.md?raw';
 
 describe('Batch R 版本', () => {
-  it('3.6.14 三處同步，顯示 v03.06.14', () => {
-    expect(VERSION).toBe('3.6.14');
-    expect(DISPLAY_VERSION).toBe('v03.06.14');
+  it('3.6.15 三處同步，顯示 v03.06.15', () => {
+    expect(VERSION).toBe('3.6.15');
+    expect(DISPLAY_VERSION).toBe('v03.06.15');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.14"');
-    expect(packageJson.version).toBe('3.6.14');
-    expect(readmeMd).not.toContain('3.6.14');
+    expect(admin).toContain('content="3.6.15"');
+    expect(packageJson.version).toBe('3.6.15');
+    expect(readmeMd).not.toContain('3.6.15');
   });
 });
 

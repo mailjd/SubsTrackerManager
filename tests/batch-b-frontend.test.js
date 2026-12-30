@@ -367,9 +367,9 @@ describe('Batch B 基礎資料庫表', () => {
       menus: { users: ['甲', '乙'], subscriptionNames: ['A'], bogus: ['X'] }
     });
     expect(items).toEqual([
-      { group: 'users', value: '甲', sortOrder: 0, updatedAt: null, strikethrough: false },
-      { group: 'users', value: '乙', sortOrder: 1, updatedAt: null, strikethrough: false },
-      { group: 'subscriptionNames', value: 'A', sortOrder: 0, updatedAt: null, strikethrough: false }
+      { group: 'users', value: '甲', sortOrder: 0, updatedAt: null, strikethrough: false, originalSerial: 1 },
+      { group: 'users', value: '乙', sortOrder: 1, updatedAt: null, strikethrough: false, originalSerial: 2 },
+      { group: 'subscriptionNames', value: 'A', sortOrder: 0, updatedAt: null, strikethrough: false, originalSerial: null }
     ]);
     expect(h.api.basicMenuGroupLabel('memberLevels')).toBe('會員級別');
     expect(h.api.BASIC_MENU_GROUPS.map((g) => g.key)).toEqual([

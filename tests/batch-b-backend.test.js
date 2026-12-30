@@ -78,9 +78,9 @@ describe('Batch B menu-options API（KV fallback）', () => {
       'subscriptionNames', 'subscriptionTypes', 'categories', 'memberLevels', 'users'
     ]);
     expect(body.items.filter((item) => item.group === 'subscriptionNames')).toEqual([
-      { group: 'subscriptionNames', value: 'Alpha', sortOrder: 0, updatedAt: null, strikethrough: false },
-      { group: 'subscriptionNames', value: 'Beta', sortOrder: 1, updatedAt: null, strikethrough: false },
-      { group: 'subscriptionNames', value: 'Gamma', sortOrder: 2, updatedAt: null, strikethrough: false }
+      { group: 'subscriptionNames', value: 'Alpha', sortOrder: 0, updatedAt: null, strikethrough: false, originalSerial: null },
+      { group: 'subscriptionNames', value: 'Beta', sortOrder: 1, updatedAt: null, strikethrough: false, originalSerial: null },
+      { group: 'subscriptionNames', value: 'Gamma', sortOrder: 2, updatedAt: null, strikethrough: false, originalSerial: null }
     ]);
   });
 
@@ -98,7 +98,7 @@ describe('Batch B menu-options API（KV fallback）', () => {
     expect(res.status).toBe(200);
     expect(body.menus.memberLevels).toEqual(['Pro版', 'Plus会员']);
     expect(body.items.find((item) => item.value === 'Pro版'))
-      .toEqual({ group: 'memberLevels', value: 'Pro版', sortOrder: 0, updatedAt: null, strikethrough: false });
+      .toEqual({ group: 'memberLevels', value: 'Pro版', sortOrder: 0, updatedAt: null, strikethrough: false, originalSerial: null });
     const sub = await subRepo.getById(env, 'sub-rename');
     expect(sub.memberLevel).toBe('Pro会员');
     expect(sub.name).toBe('Beta');

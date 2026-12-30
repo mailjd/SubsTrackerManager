@@ -220,7 +220,10 @@ export async function getMenuOptionItems(env) {
     const marked = await getKvStrikethroughUsers(env);
     return GROUPS.flatMap((group) => menus[group].map((value, index) => ({
       group, value, sortOrder: index, updatedAt: null,
-      strikethrough: group === 'users' && marked.has(value)
+      strikethrough: group === 'users' && marked.has(value),
+      // v03.06.15：原序號 = 原列表（sort 順序）位置，標記不改原順序，
+      // 顯示層把已標記移到最後並以（已標記_原序號）標示，取消即插回原位。
+      originalSerial: group === 'users' ? index + 1 : null
     })));
   }
 
@@ -255,9 +258,13 @@ export async function getMenuOptionItems(env) {
       value,
       sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
       updatedAt: row.updated_at ? String(row.updated_at) : null,
-      strikethrough: group === 'users' && Number(row.strikethrough || 0) === 1
+      strikethrough: group === 'users' && Number(row.strikethrough || 0) === 1,
+      originalSerial: null
     });
   }
+  // v03.06.15：原序號按 sort_order 原順序排名（標記不改 sort_order，
+  // 故原序號持久穩定；舊已標記以當前原位置為原序號，取消標記即插回）。
+  byGroup.get('users').forEach((item, index) => { item.originalSerial = index + 1; });
   return GROUPS.flatMap((group) => byGroup.get(group));
 }
 
@@ -270,6 +277,9 @@ export async function getStrikethroughUsers(env) {
 /**
  * v03.06.09 需求6/7：標記/撤銷使用人刪除線。只更新該項（updated_at
  * 只動該項）；不刪除選項、不級聯訂閱。人員不存在 → 404。
+ * v03.06.15：標記/取消都不改 sort_order（原順序即原序號的持久記錄）；
+ * 顯示層把已標記移到最後、名字加（已標記_原序號）、序號欄留空，
+ * 取消標記自動恢復原位置與原序號。
  * @param {any} env @param {string} name @param {boolean} marked
  */
 export async function setMenuOptionStrikethrough(env, name, marked) {

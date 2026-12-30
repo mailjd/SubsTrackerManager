@@ -1,4 +1,4 @@
-// Batch O 前端測試（v03.06.14 三項）
+// Batch O 前端測試（v03.06.15 三項）
 import { describe, it, expect } from 'vitest';
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -8,12 +8,12 @@ import packageJson from '../package.json';
 import readmeMd from '../README.md?raw';
 
 describe('Batch O 版本', () => {
-  it('3.6.14 三處同步', () => {
-    expect(VERSION).toBe('3.6.14');
+  it('3.6.15 三處同步', () => {
+    expect(VERSION).toBe('3.6.15');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.14"');
-    expect(packageJson.version).toBe('3.6.14');
-    expect(readmeMd).not.toContain('3.6.14');
+    expect(admin).toContain('content="3.6.15"');
+    expect(packageJson.version).toBe('3.6.15');
+    expect(readmeMd).not.toContain('3.6.15');
   });
 });
 describe('需求1 顯示農曆勾選', () => {

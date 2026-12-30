@@ -165,11 +165,14 @@
   .btn-clone:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(20, 184, 166, 0.35); }
   .btn-history { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 100%); transition: all 0.2s; box-shadow: 0 6px 14px rgba(168, 85, 247, 0.25); color: #fff; }
   .btn-history:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(168, 85, 247, 0.35); }
-  /* === v03.06.13 需求1：表格有已編輯未保存內容時，保存按鍵只改配色提示
-     （橙紅漸變底 + 白字 + 內嵌色環）；大小/形狀/字體/邊框寬度保持原版不變，
-     無放大、無改圓角、無脈動動畫。冇編輯/全部還原/保存成功後移除此 class，
-     按鍵即恢復原版配色。四個保存面共用（訂閱表格/帳號庫/基礎批量/訂閱歷史）。 === */
-  .save-dirty-attention {
+  /* === v03.06.14：冇任何單格被編輯（或編輯內容與原值一致）時，保存按鍵
+     配色與取消按鍵完全相同（四個保存面各自複用取消鍵 class，深淺色一致）；
+     有任意單格被編輯且內容與原來不一致（dirty，與單格編輯判斷邏輯一致）時，
+     保存按鍵先加此 class 變橙紅醒目。只改配色，大小/形狀/字體不變；
+     全部還原/保存成功/取消編輯後移除 class，恢復與取消同色。 === */
+  /* html.dark 前綴提高 specificity：保存鍵默認用取消鍵的 text-gray-700/border-gray-300，
+     深色覆寫同為 !important，dirty 時須壓過佢先保持白字+黃邊。 */
+  .save-dirty-attention, html.dark .save-dirty-attention {
     background: linear-gradient(135deg, #f97316 0%, #dc2626 100%) !important;
     color: #ffffff !important;
     border-color: #fbbf24 !important;

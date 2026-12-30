@@ -1,4 +1,4 @@
-// Batch R 前端測試（v03.06.13 兩項）
+// Batch R 前端測試（v03.06.14 兩項）
 import { describe, it, expect } from 'vitest';
 import { VERSION, DISPLAY_VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -11,18 +11,18 @@ import packageJson from '../package.json';
 import readmeMd from '../README.md?raw';
 
 describe('Batch R 版本', () => {
-  it('3.6.13 三處同步，顯示 v03.06.13', () => {
-    expect(VERSION).toBe('3.6.13');
-    expect(DISPLAY_VERSION).toBe('v03.06.13');
+  it('3.6.14 三處同步，顯示 v03.06.14', () => {
+    expect(VERSION).toBe('3.6.14');
+    expect(DISPLAY_VERSION).toBe('v03.06.14');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.13"');
-    expect(packageJson.version).toBe('3.6.13');
-    expect(readmeMd).not.toContain('3.6.13');
+    expect(admin).toContain('content="3.6.14"');
+    expect(packageJson.version).toBe('3.6.14');
+    expect(readmeMd).not.toContain('3.6.14');
   });
 });
 
 describe('需求1 dirty 保存只改配色', () => {
-  const rule = theme.match(/\.save-dirty-attention \{([^}]*)\}/)?.[1] || '';
+  const rule = theme.match(/\.save-dirty-attention[^{]*\{([^}]*)\}/)?.[1] || '';
   it('橙紅配色保留', () => {
     expect(rule).toContain('linear-gradient(135deg, #f97316 0%, #dc2626 100%)');
     expect(rule).toContain('color: #ffffff');

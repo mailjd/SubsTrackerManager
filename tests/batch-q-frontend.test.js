@@ -1,4 +1,4 @@
-// Batch Q 前端測試（v03.06.12 五項）
+// Batch Q 前端測試（v03.06.13 五項）
 import { describe, it, expect } from 'vitest';
 import { VERSION, DISPLAY_VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -9,13 +9,13 @@ import packageJson from '../package.json';
 import readmeMd from '../README.md?raw';
 
 describe('Batch Q 版本', () => {
-  it('3.6.12 三處同步，顯示 v03.06.12', () => {
-    expect(VERSION).toBe('3.6.12');
-    expect(DISPLAY_VERSION).toBe('v03.06.12');
+  it('3.6.13 三處同步，顯示 v03.06.13', () => {
+    expect(VERSION).toBe('3.6.13');
+    expect(DISPLAY_VERSION).toBe('v03.06.13');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.12"');
-    expect(packageJson.version).toBe('3.6.12');
-    expect(readmeMd).not.toContain('3.6.12');
+    expect(admin).toContain('content="3.6.13"');
+    expect(packageJson.version).toBe('3.6.13');
+    expect(readmeMd).not.toContain('3.6.13');
   });
 });
 
@@ -56,7 +56,8 @@ describe('需求3/4 停用重新激活 / 新號勾選門禁', () => {
 describe('需求5 dirty 保存醒目提示', () => {
   it('共用樣式 + 四個保存面接線，還原取消', () => {
     expect(theme).toContain('.save-dirty-attention');
-    expect(theme).toContain('@keyframes save-dirty-pulse');
+    // v03.06.13 需求1：dirty 只改配色，無脈動/放大/改形狀
+    expect(theme).not.toContain('@keyframes save-dirty-pulse');
     expect(admin).toContain("save.classList.toggle('save-dirty-attention', has)");
     expect(database).toContain("save.classList.toggle('save-dirty-attention',!ro&&has)");
     expect(database).toContain("saveBtn.classList.toggle('save-dirty-attention', dirty)");

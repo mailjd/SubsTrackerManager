@@ -1,4 +1,4 @@
-// Batch P 後端測試（v03.06.12 需求1 升級通告）
+// Batch P 後端測試（v03.06.13 需求1 升級通告）
 import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import {
@@ -39,7 +39,7 @@ async function clearState() {
 describe('需求1 升級通告', () => {
   beforeEach(clearState);
 
-  it('版本變更只發一次：標題/內容含 v03.06.12 與升級時間，歷史可見', async () => {
+  it('版本變更只發一次：標題/內容含 v03.06.13 與升級時間，歷史可見', async () => {
     await env.SUBSCRIPTIONS_KV.put(UPGRADE_NOTICE_STATE_KEY,
       JSON.stringify({ lastAnnouncedVersion: '3.6.10', status: 'sent' }));
     const calls = [];
@@ -47,8 +47,8 @@ describe('需求1 升級通告', () => {
     const first = await maybeAnnounceUpgrade(env, { config: CONFIG, dispatchFn: mockDispatch(calls), now });
     expect(first.announced).toBe(true);
     expect(calls.length).toBe(1);
-    expect(calls[0].payload.title).toContain('v03.06.12');
-    expect(calls[0].payload.content).toContain('版本: v03.06.12');
+    expect(calls[0].payload.title).toContain('v03.06.13');
+    expect(calls[0].payload.content).toContain('版本: v03.06.13');
     expect(calls[0].payload.content).toContain('上一版本: v03.06.10');
     expect(calls[0].payload.content).toContain('升级时间:');
     expect(calls[0].payload.content).toContain('Asia/Hong_Kong');
@@ -61,7 +61,7 @@ describe('需求1 升級通告', () => {
 
     const logs = await query(env, { subId: '系统升级' });
     expect(logs.length).toBe(1);
-    expect(logs[0].title).toContain('v03.06.12');
+    expect(logs[0].title).toContain('v03.06.13');
     expect(logs[0].status).toBe('success');
   });
 
@@ -80,7 +80,7 @@ describe('需求1 升級通告', () => {
     expect(res.reason).toBe('baseline-no-channel');
     expect(calls.length).toBe(0);
     const state = JSON.parse(await env.SUBSCRIPTIONS_KV.get(UPGRADE_NOTICE_STATE_KEY));
-    expect(state.lastAnnouncedVersion).toBe('3.6.12');
+    expect(state.lastAnnouncedVersion).toBe('3.6.13');
   });
 
   it('既有部署升級但渠道未配置：不寫 claim，配置後補發一次', async () => {
@@ -133,8 +133,8 @@ describe('需求1 升級通告', () => {
   });
 
   it('buildUpgradeNotice 單塊格式（歷史不拆分）', () => {
-    const n = buildUpgradeNotice({ fromVersion: '3.6.10', toVersion: '3.6.12', now: new Date('2026-12-30T07:40:00Z'), timezone: 'Asia/Hong_Kong' });
-    expect(n.title).toBe('订阅管理系统升级通告 v03.06.12');
+    const n = buildUpgradeNotice({ fromVersion: '3.6.10', toVersion: '3.6.13', now: new Date('2026-12-30T07:40:00Z'), timezone: 'Asia/Hong_Kong' });
+    expect(n.title).toBe('订阅管理系统升级通告 v03.06.13');
     expect(n.content).not.toContain('\n\n');
     expect(n.content).toContain('2026/12/30 15:40');
   });

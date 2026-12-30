@@ -165,27 +165,20 @@
   .btn-clone:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(20, 184, 166, 0.35); }
   .btn-history { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 100%); transition: all 0.2s; box-shadow: 0 6px 14px rgba(168, 85, 247, 0.25); color: #fff; }
   .btn-history:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(168, 85, 247, 0.35); }
-  /* === v03.06.12 需求5：表格有已編輯未保存內容時，保存按鍵醒目提示
-     （橙紅漸變 + 放大 + 圓角膠囊 + 脈動光圈）；全部還原/保存成功後移除此 class 恢復正常。 === */
+  /* === v03.06.13 需求1：表格有已編輯未保存內容時，保存按鍵只改配色提示
+     （橙紅漸變底 + 白字 + 內嵌色環）；大小/形狀/字體/邊框寬度保持原版不變，
+     無放大、無改圓角、無脈動動畫。冇編輯/全部還原/保存成功後移除此 class，
+     按鍵即恢復原版配色。四個保存面共用（訂閱表格/帳號庫/基礎批量/訂閱歷史）。 === */
   .save-dirty-attention {
     background: linear-gradient(135deg, #f97316 0%, #dc2626 100%) !important;
     color: #ffffff !important;
-    font-size: 1rem !important;
-    font-weight: 700 !important;
-    padding: .8rem 1.6rem !important;
-    border-radius: 999px !important;
-    border: 2px solid #fbbf24 !important;
-    box-shadow: 0 0 0 3px rgba(249, 115, 22, .35), 0 10px 24px rgba(220, 38, 38, .45) !important;
-    animation: save-dirty-pulse 1.2s ease-in-out infinite;
+    border-color: #fbbf24 !important;
+    box-shadow: inset 0 0 0 2px rgba(251, 191, 36, .85) !important;
     opacity: 1 !important;
   }
   .save-dirty-attention:hover { filter: brightness(1.08); }
   /* v03.06.12 需求3：停用/新號未勾選時保存 disable 的明顯視覺 */
   #subscriptionSaveBtn:disabled { opacity: .4 !important; filter: grayscale(.7); cursor: not-allowed !important; transform: none !important; }
-  @keyframes save-dirty-pulse {
-    0%, 100% { box-shadow: 0 0 0 3px rgba(249, 115, 22, .35), 0 10px 24px rgba(220, 38, 38, .45); transform: scale(1); }
-    50% { box-shadow: 0 0 0 7px rgba(249, 115, 22, .18), 0 12px 28px rgba(220, 38, 38, .55); transform: scale(1.05); }
-  }
 
   /* === 管理后台主内容区域布局 === */
   .app-content-shell {
@@ -1078,5 +1071,219 @@
     window.getUnifiedTableState = function (key) {
       return registry[key] ? registry[key].getState() : null;
     };
+  })();
+</script>
+
+<style>
+  /* === v03.06.13 需求2：全工具表格框選多選 ===
+     拖出矩形框選多個單格，框內單格即時高亮；點空白取消全部選擇。
+     單擊單格選一格、Shift+單擊擴展矩形、Ctrl/Cmd+單擊加減選、Esc 取消。
+     Ctrl/Cmd+C 複製所選單格（TSV，可貼 Excel）；訂閱表格模式/帳號庫沿用
+     原有單格範圍複製/貼上，本引擎只補矩形框視覺與高亮，不重複處理複製。 */
+  .box-select-marquee {
+    position: fixed; z-index: 9998; pointer-events: none;
+    border: 1.5px solid #6366f1; background: rgba(99, 102, 241, .14);
+    border-radius: 2px;
+  }
+  td.box-cell-selected {
+    background-color: rgba(99, 102, 241, .20) !important;
+    box-shadow: inset 0 0 0 1.5px #6366f1 !important;
+  }
+  html.dark td.box-cell-selected {
+    background-color: rgba(129, 140, 248, .32) !important;
+    color: #f3f4f6 !important;
+    box-shadow: inset 0 0 0 1.5px #818cf8 !important;
+  }
+</style>
+<script>
+  /* === v03.06.13 需求2：共用表格框選引擎（文件級委派，覆蓋所有表格）===
+     覆蓋：訂閱原始/表格、帳號庫、基礎資料庫、訂閱歷史、通知歷史，
+     以及動態產生的預覽表（導入預覽等）；儀表板/系統配置無表格。
+     起點：單格上或表格內空白處按住左鍵拖動（>4px 成框）；表頭不啟動
+     （保留拖動重排/調寬/排序），互動元素不啟動（按鈕/輸入/勾選框/連結/
+     summary 等，保留拖動勾選 checkbox、雙擊編輯、展開詳情）。
+     框選中禁止文字選取，近視窗上下緣自動捲動；放開保留多選高亮，
+     並抑制隨後 click（避免誤觸單格選單/空白取消）。
+     點空白（表格外/表格內非單格非互動處）取消全部選擇，與 v03.06.12
+     點空白取消單格一致；點按鈕/輸入/選單不誤取消。 */
+  (function () {
+    var INTERACTIVE = 'button,input,select,textarea,a,label,summary,details,[contenteditable="true"],[data-table-cell-editor],.db-cell-editor,.uth-resize-grip,.subscription-table-resize-grip,.db-resize-grip';
+    var selected = new Set();
+    var anchorCell = null;
+    var drag = null;
+    var suppressClickUntil = 0;
+
+    function paint() {
+      document.querySelectorAll('td.box-cell-selected').forEach(function (td) {
+        if (!selected.has(td)) td.classList.remove('box-cell-selected');
+      });
+      selected.forEach(function (td) {
+        if (td.isConnected) td.classList.add('box-cell-selected');
+      });
+    }
+    function clearSelection() {
+      if (!selected.size && !anchorCell) return;
+      selected.clear();
+      anchorCell = null;
+      paint();
+    }
+    function cellsOf(table) {
+      return [...table.querySelectorAll('tbody td')].filter(function (td) {
+        return td.offsetParent !== null || td.getClientRects().length;
+      });
+    }
+    function selectRect(table, rect) {
+      selected.clear();
+      cellsOf(table).forEach(function (td) {
+        var r = td.getBoundingClientRect();
+        if (!r.width && !r.height) return;
+        if (r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top) {
+          selected.add(td);
+        }
+      });
+      paint();
+    }
+    function selectCellRange(table, a, b) {
+      var rows = [...table.querySelectorAll('tbody tr')];
+      var ra = rows.indexOf(a.closest('tr')), rb = rows.indexOf(b.closest('tr'));
+      if (ra < 0 || rb < 0) return;
+      var ca = a.cellIndex, cb = b.cellIndex;
+      selected.clear();
+      for (var r = Math.min(ra, rb); r <= Math.max(ra, rb); r++) {
+        var tr = rows[r];
+        if (!tr || tr.style.display === 'none') continue;
+        [...tr.cells].forEach(function (td) {
+          if (td.cellIndex >= Math.min(ca, cb) && td.cellIndex <= Math.max(ca, cb)) selected.add(td);
+        });
+      }
+      paint();
+    }
+    function updateMarquee() {
+      if (!drag) return;
+      var left = Math.min(drag.startX, drag.curX), right = Math.max(drag.startX, drag.curX);
+      var top = Math.min(drag.startY, drag.curY), bottom = Math.max(drag.startY, drag.curY);
+      if (drag.marquee) {
+        drag.marquee.style.left = left + 'px';
+        drag.marquee.style.top = top + 'px';
+        drag.marquee.style.width = (right - left) + 'px';
+        drag.marquee.style.height = (bottom - top) + 'px';
+      }
+      selectRect(drag.table, { left: left, right: right, top: top, bottom: bottom });
+    }
+    function endDrag() {
+      if (!drag) return;
+      var wasBox = drag.active;
+      if (drag.marquee) drag.marquee.remove();
+      if (drag.scrollTimer) clearInterval(drag.scrollTimer);
+      drag = null;
+      document.body.style.userSelect = '';
+      if (wasBox) suppressClickUntil = Date.now() + 350;
+    }
+
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || e.altKey) return; // Alt+拖動保留原生文字選取複製
+      if (!e.target.closest) return;
+      if (e.target.closest(INTERACTIVE)) return;
+      if (e.target.closest('thead')) return;
+      var table = e.target.closest('table');
+      if (!table || table.dataset.noBoxSelect === '1') return;
+      drag = {
+        table: table, startX: e.clientX, startY: e.clientY,
+        curX: e.clientX, curY: e.clientY, active: false,
+        marquee: null, scrollTimer: null,
+        startCell: e.target.closest('tbody td')
+      };
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag || !(e.buttons & 1)) return;
+      drag.curX = e.clientX;
+      drag.curY = e.clientY;
+      if (!drag.active) {
+        if (Math.abs(e.clientX - drag.startX) < 4 && Math.abs(e.clientY - drag.startY) < 4) return;
+        drag.active = true;
+        drag.marquee = document.createElement('div');
+        drag.marquee.className = 'box-select-marquee';
+        document.body.appendChild(drag.marquee);
+        document.body.style.userSelect = 'none';
+        if (window.getSelection) window.getSelection().removeAllRanges();
+        anchorCell = drag.startCell || null;
+        // 近視窗上下緣自動捲動，框跟住擴展
+        drag.scrollTimer = setInterval(function () {
+          if (!drag || !drag.active) return;
+          var dy = drag.curY < 70 ? -14 : (drag.curY > window.innerHeight - 70 ? 14 : 0);
+          if (dy) { window.scrollBy(0, dy); updateMarquee(); }
+        }, 30);
+      }
+      e.preventDefault();
+      updateMarquee();
+    });
+    document.addEventListener('mouseup', function () { endDrag(); });
+
+    // 框選放開後的 click 抑制（capture，先於各頁單格選單/空白取消處理）
+    document.addEventListener('click', function (e) {
+      if (Date.now() < suppressClickUntil && e.target.closest && e.target.closest('table')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest) return;
+      if (Date.now() < suppressClickUntil) return;
+      if (e.target.closest(INTERACTIVE)) return;
+      if (e.target.closest('[role="menu"],[role="dialog"],.fixed,.uth-menu,.custom-dropdown-list,.custom-date-picker')) return;
+      if (e.target.closest('thead')) return;
+      var td = e.target.closest('tbody td');
+      if (td && td.closest('table') && td.closest('table').dataset.noBoxSelect !== '1') {
+        var table = td.closest('table');
+        if (e.shiftKey && anchorCell && anchorCell.isConnected && anchorCell.closest('table') === table) {
+          selectCellRange(table, anchorCell, td);
+        } else if (e.ctrlKey || e.metaKey) {
+          if (selected.has(td)) selected.delete(td); else selected.add(td);
+          anchorCell = td;
+          paint();
+        } else {
+          selected.clear();
+          selected.add(td);
+          anchorCell = td;
+          paint();
+        }
+        return;
+      }
+      // 點空白取消全部選擇（表格外空白/表格內非單格處）
+      clearSelection();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') clearSelection();
+    });
+    document.addEventListener('copy', function (e) {
+      if (!selected.size) return;
+      var tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      var first = [...selected][0];
+      if (!first || !first.isConnected) return;
+      // 訂閱表格模式/帳號庫有原有單格範圍複製（連貼上），不重複處理
+      if (first.closest('.subscription-excel-table,#accountsTable')) return;
+      var rows = new Map();
+      [...selected]
+        .filter(function (td) { return td.isConnected; })
+        .sort(function (a, b) {
+          var ra = a.closest('tr'), rb = b.closest('tr');
+          if (ra !== rb) return (ra.compareDocumentPosition(rb) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+          return a.cellIndex - b.cellIndex;
+        })
+        .forEach(function (td) {
+          var tr = td.closest('tr');
+          if (!rows.has(tr)) rows.set(tr, []);
+          rows.get(tr).push(td.textContent.replace(/\s+/g, ' ').trim());
+        });
+      var text = [...rows.values()].map(function (r) { return r.join('\t'); }).join('\n');
+      if (!text) return;
+      e.preventDefault();
+      if (e.clipboardData) e.clipboardData.setData('text/plain', text);
+    });
+
+    window.clearBoxCellSelection = clearSelection;
+    window.getBoxSelectedCellCount = function () { return selected.size; };
   })();
 </script>

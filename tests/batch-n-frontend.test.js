@@ -1,4 +1,4 @@
-// Batch N 前端測試（v03.06.12 十二項 UI）
+// Batch N 前端測試（v03.06.13 十二項 UI）
 import { describe, it, expect } from 'vitest';
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -14,17 +14,17 @@ import migration0011 from '../migrations/0011_menu_option_strikethrough.sql?raw'
 import setupKv from '../scripts/setup-kv.cjs?raw';
 
 describe('Batch N 版本與發布邊界', () => {
-  it('VERSION 3.6.12 三處同步、顯示 v03.06.12、TABLE_EDIT_PROTOCOL=2', () => {
-    expect(VERSION).toBe('3.6.12');
+  it('VERSION 3.6.13 三處同步、顯示 v03.06.13、TABLE_EDIT_PROTOCOL=2', () => {
+    expect(VERSION).toBe('3.6.13');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.12"');
-    expect(packageJson.version).toBe('3.6.12');
-    expect(admin).toContain("padStart(2,'0')"); // footer 顯示 v03.06.12
+    expect(admin).toContain('content="3.6.13"');
+    expect(packageJson.version).toBe('3.6.13');
+    expect(admin).toContain("padStart(2,'0')"); // footer 顯示 v03.06.13
   });
   it('deploy.yml 停用 push、README 無版本記錄、migration 0011 additive', () => {
     expect(deployYml).toContain('workflow_dispatch');
     expect(deployYml).not.toMatch(/^\s+push:/m);
-    expect(readmeMd).not.toContain('3.6.12');
+    expect(readmeMd).not.toContain('3.6.13');
     expect(migration0011).toContain('ADD COLUMN strikethrough');
     expect(migration0011).not.toMatch(/DROP TABLE|DROP COLUMN/i);
     expect(setupKv).toContain('0011_menu_option_strikethrough.sql');

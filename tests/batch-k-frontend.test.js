@@ -19,10 +19,10 @@ const config = readView('configPage.html', configPageHtml);
 const admin = readView('adminPage.html', adminPageHtml);
 
 describe('Batch K 版本', () => {
-  it('VERSION 3.6.12、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.12');
+  it('VERSION 3.6.13、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.13');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.12"');
+    expect(admin).toContain('content="3.6.13"');
   });
 });
 

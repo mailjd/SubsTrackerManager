@@ -16,10 +16,10 @@ const html = readView();
 const bulk = html.slice(html.indexOf('id="bulkUpdateModal"'), html.indexOf('id="bulkImportModal"') > 0 ? html.indexOf('Excel 批量录入模态框') : undefined);
 
 describe('Batch H 版本', () => {
-  it('VERSION 3.6.12、TABLE_EDIT_PROTOCOL 不變', () => {
-    expect(VERSION).toBe('3.6.12');
+  it('VERSION 3.6.13、TABLE_EDIT_PROTOCOL 不變', () => {
+    expect(VERSION).toBe('3.6.13');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(html).toContain('content="3.6.12"');
+    expect(html).toContain('content="3.6.13"');
   });
 });
 

@@ -1,4 +1,4 @@
-// Batch P 前端測試（v03.06.12 需求2/3/4 + 開關）
+// Batch P 前端測試（v03.06.13 需求2/3/4 + 開關）
 import { describe, it, expect } from 'vitest';
 import { VERSION, DISPLAY_VERSION, formatDisplayVersion, TABLE_EDIT_PROTOCOL } from '../src/version.js';
 import admin from '../src/views/adminPage.html';
@@ -13,14 +13,14 @@ import packageJson from '../package.json';
 import readmeMd from '../README.md?raw';
 
 describe('Batch P 版本', () => {
-  it('3.6.12 三處同步，顯示 v03.06.12', () => {
-    expect(VERSION).toBe('3.6.12');
-    expect(DISPLAY_VERSION).toBe('v03.06.12');
+  it('3.6.13 三處同步，顯示 v03.06.13', () => {
+    expect(VERSION).toBe('3.6.13');
+    expect(DISPLAY_VERSION).toBe('v03.06.13');
     expect(formatDisplayVersion('3.6.9')).toBe('v03.06.09');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.12"');
-    expect(packageJson.version).toBe('3.6.12');
-    expect(readmeMd).not.toContain('3.6.12');
+    expect(admin).toContain('content="3.6.13"');
+    expect(packageJson.version).toBe('3.6.13');
+    expect(readmeMd).not.toContain('3.6.13');
   });
 });
 

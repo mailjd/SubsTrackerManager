@@ -145,6 +145,9 @@ async function handleUpdateConfig(request, env) {
       THIRD_PARTY_API_TOKEN: mergeSecretField(config, newConfig, 'THIRD_PARTY_API_TOKEN', clearSecretFields),
 
       DEBUG_LOGS: newConfig.DEBUG_LOGS === true,
+      UPGRADE_NOTICE_ENABLED: typeof newConfig.UPGRADE_NOTICE_ENABLED === 'boolean'
+        ? newConfig.UPGRADE_NOTICE_ENABLED
+        : config.UPGRADE_NOTICE_ENABLED !== false,
       PAYMENT_HISTORY_LIMIT: Number.isFinite(Number(newConfig.PAYMENT_HISTORY_LIMIT))
         ? Math.min(1000, Math.max(10, Math.floor(Number(newConfig.PAYMENT_HISTORY_LIMIT))))
         : (config.PAYMENT_HISTORY_LIMIT || 100)

@@ -42,6 +42,18 @@
      滑動不滑走；z-index 高於表格 sticky 表頭(5)/分頁列(40)，低於 modal(50+) 與表頭選單(9999)。
      移動端 mobile-menu 在 nav 內展開，同樣置頂，不遮內容（sticky 佔版面流）。 === */
   body > nav { position: sticky !important; top: 0; z-index: 60; }
+  /* === v03.06.11 需求2：標題與時間之間顯示版本號（全頁頂欄+登入頁） === */
+  .app-version-badge {
+    display: inline-block; vertical-align: middle;
+    margin-left: .6rem; padding: .08rem .55rem;
+    font-size: .78rem; font-weight: 600; line-height: 1.35;
+    color: #4f46e5; background: #eef2ff;
+    border: 1px solid #c7d2fe; border-radius: 999px;
+    white-space: nowrap;
+  }
+  html.dark .app-version-badge {
+    color: #c7d2fe; background: rgba(79, 70, 229, .28); border-color: #6366f1;
+  }
   /* === v03.06.08 需求12：表格底部列（分頁列）鎖定瀏覽器底部。
      內容長於視窗時吸附 bottom:0；內容少於一屏時停在表格下方自然位置（不懸浮）。
      背景不透明避免下方內容透出；深色同卡片色。 === */

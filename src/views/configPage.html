@@ -85,6 +85,63 @@
     html.dark .text-indigo-700 {
         color: #a5b4fc !important; /* 浅靛蓝 */
     }
+    /* === v03.06.11 需求3：顯示設定分組排版 === */
+    .display-settings-group { margin-bottom: 1.25rem; }
+    .display-settings-group:last-child { margin-bottom: 0; }
+    .display-settings-group-title {
+      font-size: .8rem; font-weight: 600; letter-spacing: .04em;
+      color: #6366f1; margin-bottom: .6rem;
+    }
+    .display-settings-toggle {
+      display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem;
+      padding: .75rem 1rem; border: 1px solid #e5e7eb; border-radius: .5rem;
+      background: #f9fafb; cursor: pointer;
+    }
+    .display-settings-toggle-hint { font-size: .85rem; color: #6b7280; }
+    html.dark .display-settings-group-title { color: #a5b4fc; }
+    html.dark .display-settings-toggle { background: rgba(31,41,55,.6); border-color: #374151; }
+    html.dark .display-settings-toggle-hint { color: #cbd5e1; }
+
+    /* === v03.06.11 需求4：系統配置暗色文字對比度全面調亮（淺色不受影響） ===
+       說明/提示/狀態文字在深底上原用 gray-500/indigo-900/blue-900/green-700
+       等深色，幾乎看不清；統一調亮。提示框與「✓ 当前会允许发送」亮綠。 */
+    html.dark #configForm .text-gray-500,
+    html.dark #configForm .text-gray-600 { color: #cbd5e1 !important; }
+    html.dark #configForm .text-indigo-900,
+    html.dark #configForm .text-indigo-800 { color: #c7d2fe !important; }
+    html.dark #configForm .text-blue-900 { color: #bfdbfe !important; }
+    html.dark #configForm .text-amber-900,
+    html.dark #configForm .text-amber-700,
+    html.dark #configForm .text-amber-600 { color: #fcd34d !important; }
+    html.dark #configForm .text-green-700 { color: #4ade80 !important; }
+    html.dark #configForm .text-red-600 { color: #fca5a5 !important; }
+    html.dark #configForm .text-yellow-500 { color: #fde047 !important; }
+    html.dark #configForm .config-hint-box {
+      color: #4ade80 !important; /* 亮綠 */
+      background-color: rgba(6, 78, 59, .35) !important;
+      border-color: #065f46 !important;
+    }
+    html.dark #tzWindowPreview .tz-allow-status { color: #4ade80 !important; font-weight: 600; }
+    html.dark #tzWindowPreview .tz-block-status { color: #fbbf24 !important; font-weight: 600; }
+    html.dark .bg-blue-50 {
+      background-color: rgba(30, 58, 138, .35) !important;
+      border-color: #1d4ed8 !important;
+    }
+    html.dark .bg-amber-50 {
+      background-color: rgba(120, 53, 15, .35) !important;
+      border-color: #b45309 !important;
+    }
+    html.dark .bg-red-50, html.dark .bg-red-100 {
+      background-color: rgba(127, 29, 29, .35) !important;
+      border-color: #b91c1c !important;
+    }
+    html.dark .bg-indigo-100 {
+      background-color: rgba(55, 65, 81, .7) !important;
+      color: #c7d2fe !important;
+    }
+    html.dark #defaultPasswordBanner { color: #fcd34d !important; }
+    /* 未啟用渠道區塊原 opacity .5 文字更暗，調高可讀性仍可區分 */
+    html.dark .config-section.inactive { opacity: 0.8; }
   </style>
 </head>
 <body class="bg-gray-100 min-h-screen">
@@ -96,7 +153,7 @@
         <div class="flex items-center shrink-0">
           <div class="flex items-center">
             <i class="fas fa-calendar-check text-indigo-600 text-2xl mr-2"></i>
-            <span class="font-bold text-xl text-gray-800">订阅管理系统</span>
+            <span class="font-bold text-xl text-gray-800">订阅管理系统</span><span class="app-version-badge" title="当前版本">${appVersion}</span>
           </div>
           <span id="systemTimeDisplay" class="ml-4 text-base text-indigo-600 font-normal hidden md:block pt-1"></span>
         </div>
@@ -187,55 +244,63 @@
         
         <div class="border-b border-gray-200 pb-6">
           <h3 class="text-lg font-medium text-gray-900 mb-4">显示设置</h3>
-          
-          <div class="mb-6">
-            <label for="themeModeSelect" class="block text-sm font-medium text-gray-700 mb-1">主题模式</label>
-            <select id="themeModeSelect" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
-              <option value="light">🌞 浅色模式</option>
-              <option value="dark">🌙 暗黑模式</option>
-              <option value="system">🖥️ 跟随系统</option>
-            </select>
-            <p class="mt-1 text-sm text-gray-500">选择系统的外观风格</p>
-          </div>
 
-          <div class="mb-6" data-no-i18n>
-            <label for="languageSelect" class="block text-sm font-medium text-gray-700 mb-1">界面语言 / 介面語言</label>
-            <select id="languageSelect" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
-              <option value="zh-CN">简体中文（默认）</option>
-              <option value="zh-Hant">繁體中文</option>
-            </select>
-            <p class="mt-1 text-sm text-gray-500">选择后立即生效，自动保存到本机浏览器，每台电脑独立，互不影响（不保存到服务器）/ 選擇後即時生效，自動保存到本機瀏覽器，每台電腦獨立，互不影響（不保存到伺服器）</p>
-          </div>
-          
-          <div class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label for="contentLayoutMode" class="block text-sm font-medium text-gray-700 mb-1">页面内容对齐模式</label>
-              <select id="contentLayoutMode" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
-                <option value="center">居中</option>
-                <option value="left">左贴边</option>
-                <option value="right">右贴边</option>
-                <option value="full">左右贴边 / 宽屏</option>
-              </select>
-              <p class="mt-1 text-sm text-gray-500">控制“订阅记录”和“Database”主显示区域在页面中的对齐方式。</p>
-            </div>
-            <div>
-              <label for="contentMaxWidth" class="block text-sm font-medium text-gray-700 mb-1">内容最大宽度（px）</label>
-              <input type="number" id="contentMaxWidth" min="1200" max="2560" step="40" value="1760" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
-              <p class="mt-1 text-sm text-gray-500">建议 1600–1920。选择“左右贴边 / 宽屏”时会忽略此值并使用整个可用宽度。</p>
+          <!-- v03.06.11 需求3：顯示設定排版優化——外觀/語言、版面兩組兩欄對齊，
+               說明緊貼欄位下方，提示全寬，開關獨立一行；設置語義/儲存不變 -->
+          <div class="display-settings-group">
+            <p class="display-settings-group-title">外观与语言</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label for="themeModeSelect" class="block text-sm font-medium text-gray-700 mb-1">主题模式</label>
+                <select id="themeModeSelect" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
+                  <option value="light">🌞 浅色模式</option>
+                  <option value="dark">🌙 暗黑模式</option>
+                  <option value="system">🖥️ 跟随系统</option>
+                </select>
+                <p class="mt-1 text-sm text-gray-500">选择系统的外观风格</p>
+              </div>
+              <div data-no-i18n>
+                <label for="languageSelect" class="block text-sm font-medium text-gray-700 mb-1">界面语言 / 介面語言</label>
+                <select id="languageSelect" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
+                  <option value="zh-CN">简体中文（默认）</option>
+                  <option value="zh-Hant">繁體中文</option>
+                </select>
+                <p class="mt-1 text-sm text-gray-500">选择后立即生效，自动保存到本机浏览器，每台电脑独立，互不影响（不保存到服务器）/ 選擇後即時生效，自動保存到本機瀏覽器，每台電腦獨立，互不影響（不保存到伺服器）</p>
+              </div>
             </div>
           </div>
 
-          <div class="mb-6 rounded-md border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
-            <i class="fas fa-expand-arrows-alt mr-1"></i>
-            当前设置会同步应用到订阅记录与 Database 页面，适合大屏显示更多列。
+          <div class="display-settings-group">
+            <p class="display-settings-group-title">页面版面</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label for="contentLayoutMode" class="block text-sm font-medium text-gray-700 mb-1">页面内容对齐模式</label>
+                <select id="contentLayoutMode" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
+                  <option value="center">居中</option>
+                  <option value="left">左贴边</option>
+                  <option value="right">右贴边</option>
+                  <option value="full">左右贴边 / 宽屏</option>
+                </select>
+                <p class="mt-1 text-sm text-gray-500">控制“订阅记录”和“Database”主显示区域在页面中的对齐方式。</p>
+              </div>
+              <div>
+                <label for="contentMaxWidth" class="block text-sm font-medium text-gray-700 mb-1">内容最大宽度（px）</label>
+                <input type="number" id="contentMaxWidth" min="1200" max="2560" step="40" value="1760" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white sm:text-sm">
+                <p class="mt-1 text-sm text-gray-500">建议 1600–1920。选择“左右贴边 / 宽屏”时会忽略此值并使用整个可用宽度。</p>
+              </div>
+            </div>
+            <div class="config-hint-box mt-4 rounded-md border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+              <i class="fas fa-expand-arrows-alt mr-1"></i>
+              当前设置会同步应用到订阅记录与 Database 页面，适合大屏显示更多列。
+            </div>
           </div>
 
-          <div class="mb-6">
-            <label class="inline-flex items-center">
+          <div class="display-settings-group">
+            <label class="display-settings-toggle">
               <input type="checkbox" id="showLunarGlobal" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500" checked>
-              <span class="ml-2 text-sm text-gray-700">在通知中显示农历日期</span>
+              <span class="ml-2 text-sm font-medium text-gray-700">在通知中显示农历日期</span>
+              <span class="display-settings-toggle-hint">控制是否在通知消息中包含农历日期信息</span>
             </label>
-            <p class="mt-1 text-sm text-gray-500">控制是否在通知消息中包含农历日期信息</p>
           </div>
         </div>
 
@@ -394,6 +459,15 @@
               <input type="checkbox" id="debugLogs" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
               <span class="ml-2 text-sm text-gray-700">开启调试日志（影响控制台输出）</span>
             </label>
+          </div>
+
+          <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-3">系统升级通告</label>
+            <label class="inline-flex items-center cursor-pointer select-none">
+              <input type="checkbox" id="upgradeNoticeEnabled" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500" checked>
+              <span class="ml-2 text-sm text-gray-700">版本升级更新后，通过已启用的通知渠道发送一次通告（含新版本号与升级时间）</span>
+            </label>
+            <p class="mt-1 text-sm text-gray-500">默认开启。每个版本只发送一次，不重复发送；发送结果可在通知历史查看。</p>
           </div>
 
           <div class="mb-6">
@@ -1013,6 +1087,7 @@
 
         updateAllSecretStatus();
         document.getElementById('debugLogs').checked = config.DEBUG_LOGS === true;
+        document.getElementById('upgradeNoticeEnabled').checked = config.UPGRADE_NOTICE_ENABLED !== false;
         document.getElementById('paymentHistoryLimit').value = Number(config.PAYMENT_HISTORY_LIMIT) || 100;
         const notificationHoursInput = document.getElementById('notificationHours');
         if (notificationHoursInput) {
@@ -1292,6 +1367,7 @@
         CLEAR_SECRET_FIELDS: Array.from(CLEAR_SECRET_FIELDS),
 
         DEBUG_LOGS: document.getElementById('debugLogs').checked === true,
+        UPGRADE_NOTICE_ENABLED: document.getElementById('upgradeNoticeEnabled').checked === true,
         PAYMENT_HISTORY_LIMIT: (() => {
           const raw = Number(document.getElementById('paymentHistoryLimit').value);
           if (!Number.isFinite(raw)) return 100;
@@ -1838,13 +1914,13 @@
 
         let statusHtml;
         if (allowAll) {
-          statusHtml = '<span class="text-green-700 font-medium">✓ 当前会允许发送</span>'
+          statusHtml = '<span class="text-green-700 font-medium tz-allow-status">✓ 当前会允许发送</span>'
             + '<div class="text-xs text-gray-600 mt-1">未限制小时（留空或 *）= 每个整点检查时都可以发。</div>';
         } else if (inWindow) {
-          statusHtml = '<span class="text-green-700 font-medium">✓ 当前整点在允许列表内，会发送</span>'
+          statusHtml = '<span class="text-green-700 font-medium tz-allow-status">✓ 当前整点在允许列表内，会发送</span>'
             + '<div class="text-xs text-gray-600 mt-1">允许的小时：<b>' + hours.join('、') + '</b>；现在是 <b>' + hh + ':' + mm + '</b>（' + tzName + '）。</div>';
         } else {
-          statusHtml = '<span class="text-amber-700 font-medium">✗ 当前不会发送</span>'
+          statusHtml = '<span class="text-amber-700 font-medium tz-block-status">✗ 当前不会发送</span>'
             + '<div class="text-xs text-gray-600 mt-1">你只允许在 <b>' + hours.join('、') + '</b> 点发送；现在是 <b>' + hh + ':' + mm + '</b>（' + tzName + '）。'
             + '定时任务仍会每小时跑一次，但不推送，任务历史会记「不在允许发送的小时」——这是正常跳过。</div>';
         }

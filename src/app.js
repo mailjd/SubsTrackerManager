@@ -21,6 +21,7 @@ import { handleAdminRequest, handleLoginPage } from './api/admin.js';
 import { handleDebug } from './api/debug.js';
 import { getUserFromRequest } from './api/handlers/auth.js';
 import { ensureMigrations } from './data/migrate.js';
+import { scheduleUpgradeNoticeCheck } from './services/upgrade-notice.js';
 
 /**
  * @typedef {{ SUBSCRIPTIONS_KV: KVNamespace, SUBSCRIPTIONS_DB?: D1Database }} Bindings
@@ -38,6 +39,8 @@ app.use('*', async (c, next) => {
   } catch (err) {
     console.error('[app] 迁移失败，回退继续处理请求:', err);
   }
+  // v03.06.11 需求1：版本變更後背景發一次升級通告（每 isolate 檢查一次，不阻塞請求）
+  try { scheduleUpgradeNoticeCheck(c.env, c.executionCtx); } catch { scheduleUpgradeNoticeCheck(c.env, null); }
   await next();
 });
 

@@ -1,5 +1,6 @@
 // 页面模板 - 使用 text import 避免嵌套模板字面量问题
 import themeResourcesHtml from './theme-resources.html';
+import { DISPLAY_VERSION } from '../version.js';
 import loginPageHtml from './loginPage.html';
 import adminPageHtml from './adminPage.html';
 import configPageHtml from './configPage.html';
@@ -10,7 +11,8 @@ import historyPageHtml from './historyPage.html';
 
 // themeResources 需要注入到每个页面模板中
 function injectTheme(html) {
-  return html.replace(/\$\{themeResources\}/g, themeResourcesHtml);
+  return html.replace(/\$\{themeResources\}/g, themeResourcesHtml)
+    .replace(/\$\{appVersion\}/g, DISPLAY_VERSION);
 }
 
 const loginPage = injectTheme(loginPageHtml);

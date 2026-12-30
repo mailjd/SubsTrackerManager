@@ -10,6 +10,7 @@
 import app from './app.js';
 import { ensureMigrations } from './data/migrate.js';
 import { checkExpiringSubscriptions } from './services/scheduler.js';
+import { maybeAnnounceUpgrade } from './services/upgrade-notice.js';
 
 export default {
   fetch: app.fetch,
@@ -35,6 +36,8 @@ export default {
       'UTC:',
       new Date().toISOString()
     );
+    // v03.06.11 需求1：升級通告（失敗不阻塞排程）
+    try { await maybeAnnounceUpgrade(env); } catch (err) { console.error('[index] 升級通告失敗:', err); }
     await checkExpiringSubscriptions(env);
   }
 };

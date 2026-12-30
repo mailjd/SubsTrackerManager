@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.11">
+  <meta name="substracker-build" content="3.6.12">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -709,7 +709,7 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.11</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.12</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
@@ -1108,8 +1108,8 @@
           <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="checkbox" id="syncAccountDatabaseOnCreate" class="mt-0.5 form-checkbox h-5 w-5 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500">
             <span>
-              <span class="block text-sm font-semibold text-indigo-900"><i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）</span>
-              <span class="block text-xs text-indigo-700 mt-1">仅当账号 + 账号序号都已填写时生效。账号库不存在此账号时，勾选后保存订阅会把账号信息新增到账号库并排在最顶；已存在的对应账号不会覆盖或更新。</span>
+              <span id="syncAccountDatabaseTitle" class="block text-sm font-semibold text-indigo-900"><i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）</span>
+              <span id="syncAccountDatabaseDesc" class="block text-xs text-indigo-700 mt-1">仅当账号 + 账号序号都已填写时生效。账号库不存在此账号时，勾选后保存订阅会把账号信息新增到账号库并排在最顶；已存在的对应账号不会覆盖或更新。</span>
             </span>
           </label>
         </div>
@@ -1121,8 +1121,8 @@
             class="px-5 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 bg-white transition-colors">
             取消
           </button>
-          <button type="submit" 
-            class="btn-primary text-white px-6 py-2 rounded-md text-sm font-medium shadow-md hover:shadow-lg transform active:scale-95 transition-all">
+          <button type="submit" id="subscriptionSaveBtn"
+            class="btn-primary text-white px-6 py-2 rounded-md text-sm font-medium shadow-md hover:shadow-lg transform active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
             <i class="fas fa-save mr-2"></i>保存
           </button>
         </div>
@@ -3718,7 +3718,7 @@ const lunarBiz = {
       const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
       if (syncDbWrap) syncDbWrap.classList.remove('hidden');
       if (syncDbCheckbox) { syncDbCheckbox.checked = false; syncDbCheckbox.disabled = false; }
-      disabledAccountWarnedKey = '';
+      disabledAccountWarnedKey = ''; accountDbPromptedKey = '';
       const accountDbHint = document.getElementById('accountDbHint');
       if (accountDbHint) accountDbHint.classList.add('hidden');
       clearFieldErrors();
@@ -3785,7 +3785,7 @@ const lunarBiz = {
         const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
         if (syncDbWrap) syncDbWrap.classList.remove('hidden');
         if (syncDbCheckbox) { syncDbCheckbox.checked = false; syncDbCheckbox.disabled = false; }
-        disabledAccountWarnedKey = '';
+        disabledAccountWarnedKey = ''; accountDbPromptedKey = '';
         document.getElementById('name').value = (subscription.name || '') + ' (副本)';
         document.getElementById('subscriptionMode').value = subscription.subscriptionMode || 'cycle';
         document.getElementById('customType').value = subscription.customType || '';
@@ -3836,6 +3836,7 @@ const lunarBiz = {
         }
 
         setupModalEventListeners();
+        checkAccountDatabaseStatus(false);
         showToast('已填入克隆内容，确认后保存为新订阅', 'info', 3500);
       } catch (err) {
         isEditingLoading = false;
@@ -4849,74 +4850,125 @@ const lunarBiz = {
       }
     }
 
-    // Batch I 需求 10：添加新訂閱填帳號時查帳號庫（accountsCache 含 status）。
-    // 停用 → 彈窗警告可確認繼續；不存在 → 提示勾選「同時新增到帳號庫」。
+    // Batch I 需求 10 + v03.06.12 需求3/4：添加/編輯訂閱填帳號時查帳號庫。
+    // 停用 → 提示確認改為重新激活生效；新號 → 提醒確認新號並勾選添加新號；
+    // 取消提示返回添加頁面；未勾選重新激活/添加新號（或新號未填序號）時保存保持 disable。
     let disabledAccountWarnedKey = '';
+    let accountDbPromptedKey = '';
     function findAccountInDatabase(account) {
       return (Array.isArray(accountsCache) ? accountsCache : [])
         .find((item) => String(item.account || '').trim() === account) || null;
+    }
+    function accountDatabaseState() {
+      const account = document.getElementById('account').value.trim();
+      if (!account) return { state: 'none', account, found: null };
+      const found = findAccountInDatabase(account);
+      if (!found) return { state: 'new', account, found: null };
+      return { state: found.status === '停用' ? 'disabled' : 'active', account, found };
+    }
+    function updateSubscriptionSaveGate() {
+      const saveBtn = document.getElementById('subscriptionSaveBtn');
+      if (!saveBtn) return true;
+      const checkbox = document.getElementById('syncAccountDatabaseOnCreate');
+      const serial = document.getElementById('accountSerial').value.trim();
+      const { state } = accountDatabaseState();
+      const blocked = (state === 'disabled' && !(checkbox && checkbox.checked)) ||
+        (state === 'new' && (!(checkbox && checkbox.checked) || !serial));
+      saveBtn.disabled = blocked;
+      saveBtn.title = blocked
+        ? (state === 'disabled' ? '帳號已停用，請勾選「重新激活生效」後才可保存' : '新號請填寫帳號序號並勾選「同時新增到帳號庫」後才可保存')
+        : '';
+      return !blocked;
     }
     function checkAccountDatabaseStatus(isCommit) {
       const hint = document.getElementById('accountDbHint');
       const accountInput = document.getElementById('account');
       const checkbox = document.getElementById('syncAccountDatabaseOnCreate');
       const wrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
-      const isCreate = !document.getElementById('subscriptionId').value;
+      const title = document.getElementById('syncAccountDatabaseTitle');
+      const desc = document.getElementById('syncAccountDatabaseDesc');
       if (!hint || !accountInput) return true;
-      const account = accountInput.value.trim();
-      if (!isCreate || !account) {
+      const { state, account, found } = accountDatabaseState();
+      const serial = document.getElementById('accountSerial').value.trim();
+      if (state === 'none') {
         hint.classList.add('hidden');
         if (checkbox) checkbox.disabled = false;
         if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
+        if (title) title.innerHTML = '<i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）';
+        if (desc) desc.textContent = '仅当账号 + 账号序号都已填写时生效。账号库不存在此账号时，勾选后保存订阅会把账号信息新增到账号库并排在最顶；已存在的对应账号不会覆盖或更新。';
+        accountDbPromptedKey = '';
+        updateSubscriptionSaveGate();
         return true;
       }
-      const found = findAccountInDatabase(account);
-      if (found && found.status === '停用') {
-        hint.textContent = '⚠ 該帳號在帳號庫已停用（序號 ' + (found.accountSerial || '—') + '），確認後仍可繼續添加。';
+      if (state === 'disabled') {
+        if (title) title.innerHTML = '<i class="fas fa-database mr-1"></i>重新激活生效（Database · 账号数据库）';
+        if (desc) desc.textContent = '該帳號在帳號庫已停用。勾選後保存訂閱會同時把此帳號重新激活為「生效」；未勾選時保存按鈕保持停用。';
+        if (checkbox) checkbox.disabled = false;
+        if (wrap) wrap.classList.add('ring-2', 'ring-amber-400');
+        hint.textContent = checkbox && checkbox.checked
+          ? '⚠ 該帳號已停用（序號 ' + (found.accountSerial || '—') + '），保存時將重新激活生效。'
+          : '⚠ 該帳號在帳號庫已停用（序號 ' + (found.accountSerial || '—') + '），請勾選下方「重新激活生效」後才可保存。';
         hint.className = 'mt-1 text-xs font-semibold text-red-600';
-        if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
-        if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
-        if (isCommit && disabledAccountWarnedKey !== account) {
-          if (!confirm('帳號「' + account + '」在帳號庫已停用。\n\n是否仍要使用此帳號添加新訂閱？')) {
-            accountInput.focus();
-            accountInput.select();
-            return false;
+        if (isCommit && accountDbPromptedKey !== 'disabled:' + account && !(checkbox && checkbox.checked)) {
+          accountDbPromptedKey = 'disabled:' + account;
+          if (confirm('帳號「' + account + '」在帳號庫已停用。\n\n確定 = 勾選「重新激活生效」，保存訂閱時同時重新激活此帳號\n取消 = 返回添加頁面（未勾選前保存保持停用）')) {
+            if (checkbox) checkbox.checked = true;
           }
-          disabledAccountWarnedKey = account;
+          checkAccountDatabaseStatus(false);
+          return true;
         }
+        updateSubscriptionSaveGate();
         return true;
       }
-      if (found) {
+      if (state === 'active') {
+        if (title) title.innerHTML = '<i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）';
+        if (desc) desc.textContent = '帳號庫已有此生效帳號，無需勾選新增或重新激活。';
         hint.textContent = '帳號庫已有此帳號（生效，序號 ' + (found.accountSerial || '—') + '），無需勾選新增。';
         hint.className = 'mt-1 text-xs text-emerald-600';
         if (checkbox) { checkbox.checked = false; checkbox.disabled = true; }
         if (wrap) wrap.classList.remove('ring-2', 'ring-amber-400');
+        updateSubscriptionSaveGate();
         return true;
       }
-      hint.textContent = '帳號庫不存在此帳號。如需一併保存，請填寫帳號序號並勾選下方「同時新增到帳號庫」。';
-      hint.className = 'mt-1 text-xs font-semibold text-amber-600';
+      // new 新號
+      if (title) title.innerHTML = '<i class="fas fa-database mr-1"></i>同時新增到帳號庫（Database · 账号数据库）';
+      if (desc) desc.textContent = '這是帳號庫不存在的新號。勾選並填寫帳號序號後，保存訂閱會同時把新號新增到帳號庫；未勾選時保存按鈕保持停用。';
       if (checkbox) checkbox.disabled = false;
       if (wrap) wrap.classList.add('ring-2', 'ring-amber-400');
+      hint.textContent = checkbox && checkbox.checked
+        ? (serial ? '新號將同時新增到帳號庫（序號 ' + serial + '）。' : '新號已勾選添加，請填寫帳號序號後才可保存。')
+        : '帳號庫不存在此帳號（新號）。請確認新號，填寫帳號序號並勾選下方「同時新增到帳號庫」後才可保存。';
+      hint.className = 'mt-1 text-xs font-semibold text-amber-600';
+      if (isCommit && accountDbPromptedKey !== 'new:' + account && !(checkbox && checkbox.checked)) {
+        accountDbPromptedKey = 'new:' + account;
+        if (confirm('帳號「' + account + '」是帳號庫不存在的新號。\n\n確定 = 確認新號並勾選「同時新增到帳號庫」' + (serial ? '（序號 ' + serial + '）' : '（仍需填寫帳號序號）') + '\n取消 = 返回添加頁面（未勾選前保存保持停用）')) {
+          if (checkbox) checkbox.checked = true;
+        }
+        checkAccountDatabaseStatus(false);
+        return true;
+      }
+      updateSubscriptionSaveGate();
       return true;
     }
     function confirmAccountDatabaseBeforeCreate() {
-      const account = document.getElementById('account').value.trim();
-      const serial = document.getElementById('accountSerial').value.trim();
+      // 保存前最後門禁（保存按鈕已 disable 時正常點不到；防程式提交繞過）
+      const { state, account } = accountDatabaseState();
       const checkbox = document.getElementById('syncAccountDatabaseOnCreate');
-      if (!account) return true;
-      const found = findAccountInDatabase(account);
-      if (found && found.status === '停用' && disabledAccountWarnedKey !== account) {
-        if (!confirm('帳號「' + account + '」在帳號庫已停用。\n\n是否仍要使用此帳號添加新訂閱？')) return false;
-        disabledAccountWarnedKey = account;
-        return true;
-      }
-      if (!found && checkbox && checkbox.checked && !serial) {
-        alert('已勾選「同時新增到帳號庫」，但未填寫帳號序號。\n請填寫帳號序號，或取消勾選後再保存。');
-        document.getElementById('accountSerial').focus();
+      const serial = document.getElementById('accountSerial').value.trim();
+      if (state === 'disabled' && !(checkbox && checkbox.checked)) {
+        alert('帳號「' + account + '」已停用，請勾選「重新激活生效」後再保存。');
+        checkAccountDatabaseStatus(false);
         return false;
       }
-      if (!found && checkbox && !checkbox.checked && serial) {
-        checkbox.checked = confirm('帳號庫不存在帳號「' + account + '」（序號 ' + serial + '）。\n\n確定 = 同時新增到帳號庫並保存訂閱\n取消 = 只保存訂閱，不新增帳號庫');
+      if (state === 'new' && !(checkbox && checkbox.checked)) {
+        alert('帳號「' + account + '」是新號，請勾選「同時新增到帳號庫」後再保存。');
+        checkAccountDatabaseStatus(false);
+        return false;
+      }
+      if (state === 'new' && !serial) {
+        alert('已勾選「同時新增到帳號庫」，但未填寫帳號序號。\n請填寫帳號序號後再保存。');
+        document.getElementById('accountSerial').focus();
+        return false;
       }
       return true;
     }
@@ -4937,9 +4989,15 @@ const lunarBiz = {
 
       if (!serialInput.dataset.accountSerialSyncBound) {
         serialInput.dataset.accountSerialSyncBound = 'true';
-        serialInput.addEventListener('input', function () { syncAccountSerialPair('serial', false); });
-        serialInput.addEventListener('change', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(true); });
-        serialInput.addEventListener('blur', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(true); });
+        serialInput.addEventListener('input', function () { syncAccountSerialPair('serial', false); checkAccountDatabaseStatus(false); });
+        serialInput.addEventListener('change', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(false); });
+        serialInput.addEventListener('blur', function () { syncAccountSerialPair('serial', true); checkAccountDatabaseStatus(false); });
+      }
+
+      const syncCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
+      if (syncCheckbox && !syncCheckbox.dataset.accountDbGateBound) {
+        syncCheckbox.dataset.accountDbGateBound = 'true';
+        syncCheckbox.addEventListener('change', function () { checkAccountDatabaseStatus(false); });
       }
     }
 
@@ -5091,10 +5149,9 @@ const lunarBiz = {
         endOfMonth: isSinglePeriod ? false : !!(document.getElementById('endOfMonth') && document.getElementById('endOfMonth').checked && !document.getElementById('useLunar').checked)
       };
 
-      if (!id) {
-        const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
-        subscription.importAccountToDatabase = !!(syncDbCheckbox && syncDbCheckbox.checked);
-      }
+      // v03.06.12 需求3/4：新增/克隆/編輯一致，勾選 = 新號新增或停用重新激活
+      const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
+      subscription.importAccountToDatabase = !!(syncDbCheckbox && syncDbCheckbox.checked && !syncDbCheckbox.disabled);
 
       // 显式附带多规则，避免 window.fetch 劫持
       if (window.ReminderRulesEditor && typeof window.ReminderRulesEditor.collect === 'function') {
@@ -5137,6 +5194,9 @@ const lunarBiz = {
       isEditingLoading = false;
       if (typeof clearFieldErrors === 'function') clearFieldErrors();
       if (typeof syncPeriodUnitState === 'function') syncPeriodUnitState();
+      accountDbPromptedKey = '';
+      const saveBtn = document.getElementById('subscriptionSaveBtn');
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.title = ''; }
     }
 
     function setupModalEventListeners() {
@@ -5378,8 +5438,8 @@ const lunarBiz = {
         return;
       }
 
-      // Batch I：停用帳號警告確認 / 不存在帳號勾選新增（僅新增/克隆）。
-      if (!id && !confirmAccountDatabaseBeforeCreate()) {
+      // v03.06.12 需求3：停用未勾重新激活 / 新號未勾添加，保存門禁（新增/克隆/編輯一致）。
+      if (!confirmAccountDatabaseBeforeCreate()) {
         return;
       }
 
@@ -5415,8 +5475,9 @@ const lunarBiz = {
             : result.action === 'history_only' ? '已写入订阅历史（未建立订阅记录，不会显示在订阅记录）'
             : result.action === 'duplicate' ? '重複記錄，已跳過（订阅历史已有此笔）'
             : '添加订阅成功并写入订阅历史';
-          if (!id && result.accountDatabase) {
-            if (result.accountDatabase.created) successMessage += '；账号信息已新增到 Database';
+          if (result.accountDatabase) {
+            if (result.accountDatabase.reactivated) successMessage += '；停用账号已重新激活生效';
+            else if (result.accountDatabase.created) successMessage += '；账号信息已新增到 Database';
             else if (result.accountDatabase.status === 'exists') successMessage += '；Database 已有对应账号，已跳过';
             else if (result.accountDatabase.status === 'incomplete') successMessage += '；账号信息不完整，未写入 Database';
             else if (!result.accountDatabase.success) successMessage += '；账号 Database 同步失败：' + (result.accountDatabase.message || '未知原因');
@@ -5434,6 +5495,7 @@ const lunarBiz = {
       } finally {
         submitButton.innerHTML = originalContent;
         submitButton.disabled = false;
+        checkAccountDatabaseStatus(false);
       }
     });
     
@@ -5460,8 +5522,9 @@ const lunarBiz = {
           document.getElementById('modalTitle').textContent = '编辑订阅';
           const syncDbWrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
           const syncDbCheckbox = document.getElementById('syncAccountDatabaseOnCreate');
-          if (syncDbWrap) syncDbWrap.classList.add('hidden');
-          if (syncDbCheckbox) syncDbCheckbox.checked = false;
+          if (syncDbWrap) syncDbWrap.classList.remove('hidden');
+          if (syncDbCheckbox) { syncDbCheckbox.checked = false; syncDbCheckbox.disabled = false; }
+          accountDbPromptedKey = '';
               document.getElementById('subscriptionId').value = subscription.id;
           document.getElementById('name').value = subscription.name;
           document.getElementById('subscriptionMode').value = subscription.subscriptionMode || 'cycle'; // 默认为 cycle
@@ -5534,6 +5597,7 @@ const lunarBiz = {
 
           // 保存原始表單快照（全部提交欄位 + reminderRules，正規化後比對）
           captureOriginalSubscriptionSnapshot(subscription.id);
+          checkAccountDatabaseStatus(false);
 
           // 更新农历显示（載入鎖由日期選擇器建構完成的 finally 釋放，不再用延遲猜測）
           setTimeout(() => {
@@ -7327,6 +7391,8 @@ const lunarBiz = {
     }
     if(save) {
       save.disabled=!has;
+      // v03.06.12 需求5：有未保存編輯時保存按鍵醒目提示；全部還原後取消
+      save.classList.toggle('save-dirty-attention', has);
       save.title=has?`保存 ${staged + (activeEditorDirty ? 1 : 0)} 个待提交修改`:'没有待保存的单格修改';
     }
   }
@@ -8149,22 +8215,30 @@ const lunarBiz = {
     tableLayout=defaultLayout(); saveLayout(); const select=document.getElementById('tableTemplateSelect'); if(select)select.value='__default__'; const del=document.getElementById('deleteTableTemplateBtn'); if(del)del.disabled=true; try{subscriptionCurrentPage=1;renderSubscriptionTable();}catch(_){enhanceTableNow();} showToast('已恢复默认表格 Layout','success');
   }
 
-  document.addEventListener('input',(e)=>{
-    if(!activeEditorCell || !e.target || !e.target.dataset || e.target.dataset.tableCellEditor!=='1') return;
+  // v03.06.12 需求5：編輯中 dirty 以原值（base）為準，改回原值即取消保存提示；
+  // 若該格已有暫存且編輯值等於暫存值，則不重複計（staged 已覆蓋）。
+  function refreshActiveEditorDirty(editor){
     const def=DEF_BY_ID[activeEditorCell.dataset.col];
     if(!def) return;
-    const current=editorDisplayValue(def,e.target);
-    activeEditorDirty=current!==String(activeEditorCell.dataset.editorInitial||'');
+    const current=editorDisplayValue(def,editor);
+    const tr=activeEditorCell.closest('tr[data-subscription-id]');
+    const sub=tr&&findSubscription(tr.dataset.subscriptionId);
+    if(sub){
+      const id=String(sub.id);
+      const base=String(baseDisplayValue(sub,def.id));
+      activeEditorDirty=current!==base && !(hasPending(id,def.id) && String(pendingValue(id,def.id))===current);
+    } else {
+      activeEditorDirty=current!==String(activeEditorCell.dataset.editorInitial||'');
+    }
     rememberActiveDraft(); updateEditActionButtons();
+  }
+  document.addEventListener('input',(e)=>{
+    if(!activeEditorCell || !e.target || !e.target.dataset || e.target.dataset.tableCellEditor!=='1') return;
+    refreshActiveEditorDirty(e.target);
   });
   document.addEventListener('change',(e)=>{
     if(activeEditorCell && e.target && e.target.dataset && e.target.dataset.tableCellEditor==='1'){
-      const def=DEF_BY_ID[activeEditorCell.dataset.col];
-      if(def){
-        const current=editorDisplayValue(def,e.target);
-        activeEditorDirty=current!==String(activeEditorCell.dataset.editorInitial||'');
-        rememberActiveDraft(); updateEditActionButtons();
-      }
+      refreshActiveEditorDirty(e.target);
     }
   });
 
@@ -8185,6 +8259,21 @@ const lunarBiz = {
   });
   document.addEventListener('mouseup',()=>{ isSelectingCells=false; });
 
+  // v03.06.12 需求2：點擊空的地方即取消選擇當前單格（表格外空白/表格內非編輯格/容器空白）；
+  // 點按鈕/輸入框/選單/表頭/可編輯格不誤取消；編輯中點空白先提交編輯再取消選取。
+  function isBlankClickForCellSelection(e){
+    if(e.target.closest('button,input,select,textarea,a,label,summary,[contenteditable="true"],[data-table-cell-editor]')) return false;
+    if(e.target.closest('#subscriptionTableSortMenu,#subscriptionColumnVisibilityMenu,.custom-dropdown-list,.custom-date-picker,[role="menu"],[role="dialog"],.fixed')) return false;
+    if(e.target.closest('#subscriptionsExcelBody td.table-cell-editable[data-col]')) return false;
+    if(e.target.closest('.subscription-excel-table thead th')) return false;
+    return true;
+  }
+  document.addEventListener('click',(e)=>{
+    if(!selectedCellRange) return;
+    if(!isBlankClickForCellSelection(e)) return;
+    if(activeEditorCell && !commitActiveEditor()) return;
+    clearCellSelection();
+  });
   document.addEventListener('mousedown',(e)=>{ if(e.target.closest('.subscription-table-resize-grip')) startResize(e); });
   document.addEventListener('dragstart',(e)=>{ if(e.target.closest('.subscription-excel-table thead th')) headerDragStart(e); });
   document.addEventListener('dragover',(e)=>{ if(e.target.closest('.subscription-excel-table thead th')) headerDragOver(e); });

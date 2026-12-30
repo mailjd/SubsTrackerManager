@@ -22,7 +22,7 @@ import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
 import * as subscriptionsRepo from '../../data/subscriptions.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
-import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions, setMenuOptionStrikethrough, getStrikethroughUsers } from '../../data/menu-options.js';
+import { getMenuOptions, getMenuOptionItems, addMenuOption, addMenuOptionsBatch, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions, setMenuOptionStrikethrough, getStrikethroughUsers } from '../../data/menu-options.js';
 import { getConfig } from '../../data/config.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
 
@@ -224,6 +224,15 @@ export async function handleExtraRoutes(request, env, path) {
       const group = String((body && body.group) || '').trim();
       const name = String((body && body.name) || '').trim();
       if (!isValidMenuGroup(group)) return json({ success: false, message: '无效的菜单分组' }, 400);
+      // v03.06.12 需求1：批量新增 names 陣列（前端逗號切分），去重/已存在跳過並回報數量
+      if (method === 'POST' && body && Array.isArray(body.names)) {
+        try {
+          const { menus, added, skipped } = await addMenuOptionsBatch(env, group, body.names);
+          return json({ success: true, menus, items: await getMenuOptionItems(env), added, skipped });
+        } catch (error) {
+          return json({ success: false, message: error && error.message ? error.message : '菜单更新失败' }, (error && error.status) || 400);
+        }
+      }
       if (!name) return json({ success: false, message: '菜单项不能为空' }, 400);
       try {
         const menus = method === 'POST'

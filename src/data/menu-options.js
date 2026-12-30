@@ -341,6 +341,31 @@ export async function addMenuOption(env, group, value, options = {}) {
   return options.returnMenus === false ? null : getD1Menus(env);
 }
 
+/**
+ * v03.06.12 需求1：基礎資料庫批量新增（逗號切分後一次提交）。
+ * 去空白、去重；已存在跳過；回報 added/skipped 名單供前端提示數量。
+ * @param {any} env @param {string} group @param {any[]} values
+ * @returns {Promise<{menus: any, added: string[], skipped: string[]}>}
+ */
+export async function addMenuOptionsBatch(env, group, values) {
+  if (!isValidMenuGroup(group)) throw menuError('无效的菜单分组', 400);
+  if (!Array.isArray(values)) throw menuError('names 必须为数组', 400);
+  if (values.length > MAX_OPTIONS_PER_GROUP) throw menuError('批量新增数量超出上限', 400);
+  const names = normalizeList(values);
+  if (!names.length) throw menuError('菜单项不能为空', 400);
+  const current = (await getMenuOptions(env))[group] || [];
+  const existing = new Set(current);
+  const added = names.filter((name) => !existing.has(name));
+  const skipped = names.filter((name) => existing.has(name));
+  if (current.length + added.length > MAX_OPTIONS_PER_GROUP) {
+    throw menuError('菜单项数量已达到上限', 400);
+  }
+  for (const name of added) {
+    await addMenuOption(env, group, name, { returnMenus: false });
+  }
+  return { menus: await getMenuOptions(env), added, skipped };
+}
+
 /** @param {any} env @param {string} group @param {string} value */
 export async function removeMenuOption(env, group, value) {
   if (!isValidMenuGroup(group)) throw new Error('无效的菜单分组');

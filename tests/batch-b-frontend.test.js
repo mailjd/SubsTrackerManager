@@ -397,7 +397,7 @@ describe('Batch B 基礎資料庫操作', () => {
     return h;
   }
 
-  it('新增 POST {group,name} 並以回傳重繪、清空輸入', async () => {
+  it('新增 POST {group,names}（v03.06.12 批量） 並以回傳重繪、清空輸入', async () => {
     const h = await loadedHarness();
     h.elements.basicMenuAddGroup.value = 'users';
     h.elements.basicMenuAddName.value = '  小強  ';
@@ -409,7 +409,7 @@ describe('Batch B 基礎資料庫操作', () => {
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].url).toBe('/api/menu-options');
     expect(h.calls[0].options.method).toBe('POST');
-    expect(JSON.parse(h.calls[0].options.body)).toEqual({ group: 'users', name: '小強' });
+    expect(JSON.parse(h.calls[0].options.body)).toEqual({ group: 'users', names: ['小強'] });
     expect(h.elements.basicMenuBody.innerHTML).toContain('小強');
     expect(h.elements.basicMenuAddName.value).toBe('');
 

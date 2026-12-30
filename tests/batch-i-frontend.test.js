@@ -17,10 +17,10 @@ const db = readView('databasePage.html', databasePageHtml);
 const admin = readView('adminPage.html', adminPageHtml);
 
 describe('Batch I 版本', () => {
-  it('VERSION 3.6.11、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.11');
+  it('VERSION 3.6.12、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.12');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.11"');
+    expect(admin).toContain('content="3.6.12"');
   });
 });
 
@@ -52,7 +52,7 @@ describe('Batch I 需求9 Admin 只讀前端', () => {
     expect(db).toContain("const editableAttr = writable ? ' data-editable=\"1\"' : '';");
     expect(db).toContain('只读</span>');
     expect(db).toContain('function isReadOnly(){return window.__accountDbReadOnly!==false;}');
-    expect(db).toContain('if(save)save.disabled=ro||!has;');
+    expect(db).toContain('save.disabled=ro||!has');
     expect(db).toContain('if(del)del.disabled=ro||selectedAccounts.size===0;');
   });
 });
@@ -65,7 +65,7 @@ describe('Batch I 需求10 訂閱停用提示與勾選新增', () => {
     expect(admin).toContain('帳號庫不存在此帳號');
     expect(admin).toContain('同時新增到帳號庫');
     expect(admin).toContain('id="accountDbHint"');
-    expect(admin).toContain('if (!id && !confirmAccountDatabaseBeforeCreate())');
+    expect(admin).toContain('if (!confirmAccountDatabaseBeforeCreate())');
     expect(admin).toContain("found.status === '停用'");
   });
 });

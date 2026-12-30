@@ -17,8 +17,8 @@ const html = readView('databasePage.html', databasePageHtml);
 const theme = readView('theme-resources.html', themeResourcesHtml);
 
 describe('Batch G 版本', () => {
-  it('VERSION 3.6.11、TABLE_EDIT_PROTOCOL 不變', () => {
-    expect(VERSION).toBe('3.6.11');
+  it('VERSION 3.6.12、TABLE_EDIT_PROTOCOL 不變', () => {
+    expect(VERSION).toBe('3.6.12');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
   });
 });

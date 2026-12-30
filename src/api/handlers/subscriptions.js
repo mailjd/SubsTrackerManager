@@ -69,6 +69,9 @@ function sanitizeSubscription(subscription) {
 async function importMissingAccountFromSubscription(env, subscription, metadata = {}) {
   const accountSerial = String(subscription?.accountSerial || '').trim();
   const account = String(subscription?.account || '').trim();
+  // v03.06.12 需求3/4：添加/編輯訂閱勾選「重新激活生效」時，停用帳號保存時改回生效；
+  // 批量導入不帶此旗標，不會擅自重新激活。
+  const reactivateDisabled = metadata.reactivateDisabled === true;
   if (!accountSerial || !account) {
     return { success: true, created: false, skipped: true, status: 'incomplete', message: '账号或账号序号为空，未写入账号数据库' };
   }
@@ -76,6 +79,20 @@ async function importMissingAccountFromSubscription(env, subscription, metadata 
     const existingAccount = await getAccountByAccount(env, account);
     if (existingAccount) {
       if (String(existingAccount.accountSerial || '') === accountSerial) {
+        if (reactivateDisabled && existingAccount.status === '停用') {
+          const result = await upsertAccount(env, {
+            accountSerial,
+            account,
+            status: '生效',
+            sourceSubscriptionId: String(subscription?.id || existingAccount.sourceSubscriptionId || '')
+          }, {
+            action: 'subscription_reactivate_account',
+            metadata: { source: 'subscription_opt_in', ...metadata }
+          });
+          if (!result.success) return { success: false, created: false, skipped: false, status: 'failed', message: result.message || '账号重新激活失败' };
+          if (result.skipped) return { success: true, created: false, skipped: true, status: result.reason || 'skipped', message: '账号数据库未写入' };
+          return { success: true, created: false, reactivated: true, skipped: false, status: 'reactivated', message: '停用账号已重新激活生效' };
+        }
         return { success: true, created: false, skipped: true, status: 'exists', message: '账号数据库已存在对应账号信息' };
       }
       return { success: false, created: false, skipped: true, status: 'conflict', message: `账号 ${account} 已绑定账号序号 ${existingAccount.accountSerial}` };
@@ -561,7 +578,7 @@ async function handleSubscriptions(request, env, path) {
       }
       if (result.success && importAccountToDatabase) {
         accountDatabase = await importMissingAccountFromSubscription(
-          env, result.subscription || subscriptionData, { sourceStatus: result.outcome || 'manual_create' }
+          env, result.subscription || subscriptionData, { sourceStatus: result.outcome || 'manual_create', reactivateDisabled: true }
         );
       }
       const responseResult = {
@@ -756,7 +773,16 @@ async function handleSubscriptions(request, env, path) {
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      const result = await updateSubscription(id, subscription, env, { preserveEnteredDates: true });
+      // v03.06.12 需求3/4：編輯訂閱同新增一致——勾選後新號新增/停用重新激活
+      const importAccountToDatabase = subscription?.importAccountToDatabase === true;
+      const { importAccountToDatabase: _importAccountToDatabase, ...subscriptionData } = subscription || {};
+      const result = await updateSubscription(id, subscriptionData, env, { preserveEnteredDates: true });
+      let accountDatabase = null;
+      if (result.success && importAccountToDatabase) {
+        accountDatabase = await importMissingAccountFromSubscription(
+          env, result.subscription || subscriptionData, { sourceStatus: 'manual_update', reactivateDisabled: true }
+        );
+      }
       // 与创建路径对称：若 body 带 reminderRules 则整体替换并同步 legacy
       if (result.success && Array.isArray(subscription.reminderRules)) {
         try {
@@ -779,7 +805,7 @@ async function handleSubscriptions(request, env, path) {
         }
       }
       const responseResult = result.success && result.subscription
-        ? { ...result, subscription: sanitizeSubscription(result.subscription) }
+        ? { ...result, subscription: sanitizeSubscription(result.subscription), ...(accountDatabase ? { accountDatabase } : {}) }
         : result;
       return new Response(JSON.stringify(responseResult), { status: result.success ? 200 : 400, headers: { 'Content-Type': 'application/json' } });
     }

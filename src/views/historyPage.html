@@ -610,6 +610,16 @@
       }
     }
     var editingLedgerId = '';
+    // v03.06.12 需求5：歷史編輯有異動時保存按鍵醒目提示，全部改回原值取消
+    var ledgerEditInitial = '';
+    function ledgerEditSnapshot() {
+      return [...document.querySelectorAll('#ledgerEditModal input, #ledgerEditModal select')]
+        .map(function (el) { return el.id + '=' + el.value; }).join('\n');
+    }
+    function updateLedgerSaveAttention() {
+      var btn = document.getElementById('ledgerEditSaveBtn');
+      if (btn) btn.classList.toggle('save-dirty-attention', !!editingLedgerId && ledgerEditSnapshot() !== ledgerEditInitial);
+    }
     function openLedgerEdit(item) {
       editingLedgerId = item.id || '';
       var set = function (id, value) { document.getElementById(id).value = value == null ? '' : value; };
@@ -631,11 +641,14 @@
       set('ledgerEditEventType', item.eventType);
       set('ledgerEditNote', item.metadata && item.metadata.note ? item.metadata.note : '');
       document.getElementById('ledgerEditError').classList.add('hidden');
+      ledgerEditInitial = ledgerEditSnapshot();
+      updateLedgerSaveAttention();
       document.getElementById('ledgerEditModal').classList.remove('hidden');
     }
     function closeLedgerEdit() {
       document.getElementById('ledgerEditModal').classList.add('hidden');
       editingLedgerId = '';
+      updateLedgerSaveAttention();
     }
     async function saveLedgerEdit() {
       if (!editingLedgerId) return;
@@ -688,6 +701,8 @@
     document.getElementById('closeHistorySuperAdminModal').addEventListener('click', closeHistorySuperAdminModal);
     document.getElementById('ledgerEditCancelBtn').addEventListener('click', closeLedgerEdit);
     document.getElementById('ledgerEditSaveBtn').addEventListener('click', saveLedgerEdit);
+    document.getElementById('ledgerEditModal').addEventListener('input', updateLedgerSaveAttention);
+    document.getElementById('ledgerEditModal').addEventListener('change', updateLedgerSaveAttention);
     document.getElementById('historyBody').addEventListener('click', function (e) {
       var editBtn = e.target.closest('.ledger-row-edit');
       var deleteBtn = e.target.closest('.ledger-row-delete');

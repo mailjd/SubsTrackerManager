@@ -505,7 +505,7 @@ describe('需求17 關閉與快照 no-op', () => {
     ]) {
       expect(editPayload).toHaveProperty(key);
     }
-    expect(editPayload).not.toHaveProperty('importAccountToDatabase');
+    expect(editPayload).toHaveProperty('importAccountToDatabase'); // v03.06.12 編輯一致帶勾選狀態
     const createPayload = h.api.buildSubscriptionFormPayload('');
     expect(createPayload).toHaveProperty('importAccountToDatabase');
 

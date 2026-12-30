@@ -165,6 +165,27 @@
   .btn-clone:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(20, 184, 166, 0.35); }
   .btn-history { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 100%); transition: all 0.2s; box-shadow: 0 6px 14px rgba(168, 85, 247, 0.25); color: #fff; }
   .btn-history:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(168, 85, 247, 0.35); }
+  /* === v03.06.12 需求5：表格有已編輯未保存內容時，保存按鍵醒目提示
+     （橙紅漸變 + 放大 + 圓角膠囊 + 脈動光圈）；全部還原/保存成功後移除此 class 恢復正常。 === */
+  .save-dirty-attention {
+    background: linear-gradient(135deg, #f97316 0%, #dc2626 100%) !important;
+    color: #ffffff !important;
+    font-size: 1rem !important;
+    font-weight: 700 !important;
+    padding: .8rem 1.6rem !important;
+    border-radius: 999px !important;
+    border: 2px solid #fbbf24 !important;
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, .35), 0 10px 24px rgba(220, 38, 38, .45) !important;
+    animation: save-dirty-pulse 1.2s ease-in-out infinite;
+    opacity: 1 !important;
+  }
+  .save-dirty-attention:hover { filter: brightness(1.08); }
+  /* v03.06.12 需求3：停用/新號未勾選時保存 disable 的明顯視覺 */
+  #subscriptionSaveBtn:disabled { opacity: .4 !important; filter: grayscale(.7); cursor: not-allowed !important; transform: none !important; }
+  @keyframes save-dirty-pulse {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(249, 115, 22, .35), 0 10px 24px rgba(220, 38, 38, .45); transform: scale(1); }
+    50% { box-shadow: 0 0 0 7px rgba(249, 115, 22, .18), 0 12px 28px rgba(220, 38, 38, .55); transform: scale(1.05); }
+  }
 
   /* === 管理后台主内容区域布局 === */
   .app-content-shell {

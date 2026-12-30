@@ -17,10 +17,10 @@ const db = readView('databasePage.html', databasePageHtml);
 const admin = readView('adminPage.html', adminPageHtml);
 
 describe('Batch J 版本', () => {
-  it('VERSION 3.6.11、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.11');
+  it('VERSION 3.6.12、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.12');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.11"');
+    expect(admin).toContain('content="3.6.12"');
   });
 });
 

@@ -188,7 +188,7 @@
       <div class="text-xs text-gray-400">表頭可拖動重排、雙擊排序、箭頭下拉多值篩選（作用於當前頁）</div>
       <button id="historyClearHeaderFiltersBtn" type="button" class="hidden text-sm text-amber-700 hover:text-amber-900 font-medium"><i class="fas fa-filter mr-1"></i>清除全部篩選</button>
     </div>
-    <div class="bg-white rounded-lg shadow-md overflow-hidden">
+    <div class="bg-white rounded-lg shadow-md overflow-hidden sticky-pagination-host">
       <div class="overflow-x-auto">
         <table id="historyTable" class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
@@ -211,7 +211,7 @@
       </div>
 
       <!-- 分頁 -->
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-gray-200">
+      <div class="sticky-pagination flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-gray-200">
         <div class="flex items-center gap-2 text-sm text-gray-600">
           <label for="pageSizeSelect">每頁</label>
           <select id="pageSizeSelect" class="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">

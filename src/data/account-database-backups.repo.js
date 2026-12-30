@@ -26,13 +26,25 @@ export async function createAccountDatabaseBackup(env, options = {}) {
   ]);
   const accounts = accountsResult.results || [];
   const credentials = credentialsResult.results || [];
+  // v03.06.08 需求1：快照一併保存工具密碼分類註冊表（舊 DB 未建表時為空陣列）。
+  let passwordCategories = [];
+  try {
+    const categoriesResult = await db.prepare(
+      `SELECT id, name, sort_order, created_at, updated_at
+       FROM account_credential_categories ORDER BY sort_order ASC, name COLLATE NOCASE ASC`
+    ).all();
+    passwordCategories = categoriesResult.results || [];
+  } catch (error) {
+    console.warn('[account-backup] 讀取工具密碼分類跳過:', error?.message || error);
+  }
   const createdAt = nowIso();
   const snapshot = {
     format: 'substracker-account-database-backup',
-    version: 2,
+    version: 3,
     createdAt,
     accounts,
-    credentials
+    credentials,
+    passwordCategories
   };
   const inserted = await db.prepare(`
     INSERT INTO account_database_backups (created_at, reason, account_count, source_filename, snapshot_json)
@@ -119,6 +131,26 @@ export async function restoreAccountDatabaseSnapshot(env, snapshot) {
       db.prepare('DELETE FROM account_credentials'),
       db.prepare('DELETE FROM accounts')
     ]);
+
+    // v03.06.08：快照含工具密碼分類時整表還原（保留 id 對應 tool:<id> 密文列）；
+    // 舊快照（version<=2）無此欄位，保留現有分類註冊表不動。
+    if (Array.isArray(snapshot.passwordCategories)) {
+      try {
+        await db.prepare('DELETE FROM account_credential_categories').run();
+        for (const row of snapshot.passwordCategories) {
+          if (!row || !row.id || !row.name) continue;
+          await db.prepare(
+            `INSERT INTO account_credential_categories (id, name, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)`
+          ).bind(
+            String(row.id), String(row.name), Number(row.sort_order || 0),
+            String(row.created_at || nowIso()), String(row.updated_at || nowIso())
+          ).run();
+        }
+      } catch (error) {
+        console.warn('[account-backup] 還原工具密碼分類跳過:', error?.message || error);
+      }
+    }
 
     for (const row of accounts) {
       await db.prepare(`

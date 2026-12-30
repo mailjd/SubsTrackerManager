@@ -136,6 +136,18 @@
       </div>
     </div>
 
+    <!-- v03.06.08 需求8：統計按工具（訂閱名稱）/渠道自動分類 -->
+    <div class="mb-6">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-sm font-semibold text-gray-700"><i class="fas fa-layer-group mr-1 text-indigo-600"></i>按工具分類統計</h3>
+        <span class="text-xs text-gray-400">同名訂閱合併計算，不受列表條數上限截斷</span>
+      </div>
+      <div id="toolStats" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+        <div class="stat-card text-sm text-gray-400">載入中…</div>
+      </div>
+      <div id="channelStats" class="flex flex-wrap gap-2 mt-3"></div>
+    </div>
+
     <!-- 筛选条 -->
     <div class="bg-white rounded-lg shadow-md p-4 mb-6">
       <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -304,15 +316,62 @@
         const list = await res.json();
         const select = document.getElementById('filterSubId');
         if (Array.isArray(list)) {
+          // v03.06.08 需求9：相同工具名只出現一項，篩選命中該名全部訂閱記錄
+          const nameCounts = new Map();
           for (const s of list) {
             subNameMap[s.id] = s.name;
-            const opt = document.createElement('option');
-            opt.value = s.id;
-            opt.textContent = s.name;
-            select.appendChild(opt);
+            const name = String(s.name || '').trim();
+            if (name) nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
           }
+          [...nameCounts.keys()].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')).forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = nameCounts.get(name) > 1 ? name + '（' + nameCounts.get(name) + ' 條訂閱）' : name;
+            select.appendChild(opt);
+          });
         }
       } catch (e) { /* ignore */ }
+    }
+
+    function renderNotifyStats(stats, logs) {
+      const toolWrap = document.getElementById('toolStats');
+      const channelWrap = document.getElementById('channelStats');
+      let byTool = stats && Array.isArray(stats.byTool) ? stats.byTool : null;
+      let byChannel = stats && Array.isArray(stats.byChannel) ? stats.byChannel : null;
+      if (!byTool) {
+        // 後端未回 stats 時以當前列表兜底分組
+        const groups = new Map();
+        (logs || []).forEach((l) => {
+          const name = subNameMap[l.subId] || l.subId || '未知訂閱';
+          if (!groups.has(name)) groups.set(name, { name, total: 0, success: 0, failed: 0, latestSuccessAt: '' });
+          const g = groups.get(name);
+          g.total += 1;
+          if (l.status === 'success') { g.success += 1; if (String(l.timestamp) > g.latestSuccessAt) g.latestSuccessAt = String(l.timestamp); }
+          if (l.status === 'failed') g.failed += 1;
+        });
+        byTool = [...groups.values()].sort((a, b) => b.total - a.total);
+        byChannel = [];
+      }
+      if (toolWrap) {
+        toolWrap.innerHTML = byTool.length ? byTool.map((g) =>
+          '<div class="stat-card" data-tool-stat="' + escapeHtml(g.name) + '">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="font-semibold text-gray-800 truncate" title="' + escapeHtml(g.name) + '">' + escapeHtml(g.name) + '</span>' +
+              '<span class="text-xs text-gray-400 whitespace-nowrap">總記錄</span>' +
+            '</div>' +
+            '<div class="text-2xl font-bold text-gray-800 mt-1">' + g.total + '</div>' +
+            '<div class="text-xs mt-1"><span class="text-green-600">成功 ' + g.success + '</span>' +
+            ' · <span class="text-red-600">失敗 ' + g.failed + '</span></div>' +
+            '<div class="text-xs text-gray-500 mt-1">最近成功：' + (g.latestSuccessAt ? escapeHtml(fmtTime(g.latestSuccessAt)) : '—') + '</div>' +
+          '</div>'
+        ).join('') : '<div class="stat-card text-sm text-gray-400">暫無記錄</div>';
+      }
+      if (channelWrap) {
+        channelWrap.innerHTML = (byChannel || []).map((g) =>
+          '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs" data-channel-stat="' + escapeHtml(g.name) + '">' +
+          escapeHtml(g.name) + ' · 總 ' + g.total + '（成功 ' + g.success + ' / 失敗 ' + g.failed + '）</span>'
+        ).join('');
+      }
     }
 
     async function loadSchedLogs() {
@@ -343,13 +402,13 @@
 
     async function loadLogs() {
       clearNotifySelection();
-      const subId = document.getElementById('filterSubId').value.trim();
+      const subName = document.getElementById('filterSubId').value.trim();
       const channel = document.getElementById('filterChannel').value;
       const status = document.getElementById('filterStatus').value;
       const sinceHours = document.getElementById('filterSince').value;
       const limit = Number(document.getElementById('filterLimit').value) || 100;
       const params = { limit };
-      if (subId) params.subId = subId;
+      if (subName) params.subName = subName;
       if (channel) params.channel = channel;
       if (status) params.status = status;
       if (sinceHours) {
@@ -362,10 +421,12 @@
         const data = await ApiClient.get('/api/notification-logs', params);
         const logs = (data && data.logs) || [];
 
-        document.getElementById('metricTotal').textContent = logs.length;
-        document.getElementById('metricSuccess').textContent = logs.filter(l => l.status === 'success').length;
-        document.getElementById('metricFailed').textContent = logs.filter(l => l.status === 'failed').length;
-        document.getElementById('metricLatest').textContent = logs.length ? fmtTime(logs[0].timestamp) : '-';
+        const stats = data && data.stats ? data.stats : null;
+        document.getElementById('metricTotal').textContent = stats ? stats.total : logs.length;
+        document.getElementById('metricSuccess').textContent = stats ? stats.success : logs.filter(l => l.status === 'success').length;
+        document.getElementById('metricFailed').textContent = stats ? stats.failed : logs.filter(l => l.status === 'failed').length;
+        document.getElementById('metricLatest').textContent = (stats && stats.latestAt) ? fmtTime(stats.latestAt) : (logs.length ? fmtTime(logs[0].timestamp) : '-');
+        renderNotifyStats(stats, logs);
 
         if (logs.length === 0) {
           tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">没有匹配的记录</td></tr>';
@@ -394,6 +455,10 @@
     // ─── v03.06.07 需求6：單獨/批量移除 + 重置記錄 ───
     const selectedNotifyKeys = new Set();
     function updateNotifySelectionUi() {
+      document.querySelectorAll('.notify-row-select').forEach((box) => {
+        const tr = box.closest('tr');
+        if (tr) tr.classList.toggle('row-selected', box.checked);
+      });
       const countEl = document.getElementById('notifySelectedCount');
       if (countEl) countEl.textContent = '已選 ' + selectedNotifyKeys.size + ' 條';
       const bulkBtn = document.getElementById('notifyBulkDeleteBtn');

@@ -53,6 +53,19 @@
       background-color: #f9fafb; 
       opacity: 0.7; 
     }
+    /* v03.06.08 需求10：通知渠道設定預設摺疊，勾選自動展開，可手動切換 */
+    .config-section-header { display:flex; align-items:center; gap:.5rem; cursor:pointer; }
+    .config-section-header h4 { margin-bottom:0 !important; flex:1; }
+    .config-section-toggle { flex:0 0 auto; width:2rem; height:2rem; border-radius:.5rem; border:1px solid #d1d5db; background:#fff; color:#4b5563; }
+    .config-section-toggle:hover { background:#eef2ff; color:#4f46e5; }
+    .config-section-toggle { transition:transform .15s ease; }
+    .config-section:not(.collapsed) .config-section-toggle { transform:rotate(180deg); }
+    .config-section.collapsed .config-section-body { display:none; }
+    .config-section-badge { flex:0 0 auto; font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; background:#e5e7eb; color:#6b7280; }
+    .config-section-badge.enabled { background:#d1fae5; color:#065f46; }
+    html.dark .config-section-toggle { background:#1f2937; border-color:#475569; color:#cbd5e1; }
+    html.dark .config-section-badge { background:#374151; color:#9ca3af; }
+    html.dark .config-section-badge.enabled { background:rgba(6,95,70,.45); color:#6ee7b7; }
     /* === Config Page 暗黑模式修复 === */
     html.dark .config-section {
       border-color: #374151;
@@ -1021,6 +1034,7 @@
         });
 
         toggleNotificationConfigs(enabledNotifiers);
+        if (typeof syncChannelBadges === 'function') syncChannelBadges();
 
         // 配置加载完成后再刷新「是否可发送」预览（避免空输入被当成全天）
         if (typeof window.__refreshNotificationHoursPreview === 'function') {
@@ -1155,11 +1169,64 @@
       });
     }
 
+    // ── v03.06.08 需求10：11 渠道逐個摺疊 ──────────────────────────
+    // 載入時全部摺疊（包括已啟用渠道，標題列徽章顯示「已啟用」）；
+    // 勾選啟用自動展開、取消勾選自動摺疊；手動展開/摺疊不影響勾選與保存。
+    function channelSection(type) { return document.getElementById(type + 'Config'); }
+    function setChannelCollapsed(section, collapsed) {
+      if (!section) return;
+      section.classList.toggle('collapsed', !!collapsed);
+      const toggle = section.querySelector('.config-section-toggle');
+      if (toggle) toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+    function syncChannelBadges() {
+      document.querySelectorAll('input[name="enabledNotifiers"]').forEach((checkbox) => {
+        const section = channelSection(checkbox.value);
+        const badge = section ? section.querySelector('.config-section-badge') : null;
+        if (badge) {
+          badge.textContent = checkbox.checked ? '已啟用' : '未啟用';
+          badge.classList.toggle('enabled', checkbox.checked);
+        }
+      });
+    }
+    function initChannelCollapsibles() {
+      document.querySelectorAll('.config-section[id$="Config"]').forEach((section) => {
+        if (section.dataset.collapsibleInit === '1') return;
+        section.dataset.collapsibleInit = '1';
+        const heading = section.querySelector('h4');
+        const header = document.createElement('div');
+        header.className = 'config-section-header';
+        const badge = document.createElement('span');
+        badge.className = 'config-section-badge';
+        badge.textContent = '未啟用';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'config-section-toggle';
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.setAttribute('aria-label', '展開/摺疊此通知設定');
+        toggle.textContent = '▾';
+        if (heading) header.appendChild(heading);
+        header.append(badge, toggle);
+        const body = document.createElement('div');
+        body.className = 'config-section-body';
+        [...section.childNodes].forEach((node) => { if (node !== header) body.appendChild(node); });
+        section.append(header, body);
+        section.classList.add('collapsed');
+        header.addEventListener('click', () => {
+          setChannelCollapsed(section, !section.classList.contains('collapsed'));
+        });
+      });
+      syncChannelBadges();
+    }
+    initChannelCollapsibles();
+
     document.querySelectorAll('input[name="enabledNotifiers"]').forEach(checkbox => {
       checkbox.addEventListener('change', () => {
         const enabledNotifiers = Array.from(document.querySelectorAll('input[name="enabledNotifiers"]:checked'))
           .map(cb => cb.value);
         toggleNotificationConfigs(enabledNotifiers);
+        syncChannelBadges();
+        setChannelCollapsed(channelSection(checkbox.value), !checkbox.checked);
       });
     });
     

@@ -98,6 +98,17 @@ export async function ensureD1Schema(env) {
         FOREIGN KEY (account) REFERENCES accounts(account) ON UPDATE CASCADE ON DELETE CASCADE
       )`),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_account_credentials_type ON account_credentials(credential_type)'),
+      // v03.06.08 需求1：工具密碼分類註冊表（與 migration 0010 相同語意）。
+      // 密碼值沿用 account_credentials，credential_type='tool:<分類id>'。
+      db.prepare(`CREATE TABLE IF NOT EXISTS account_credential_categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`),
+      db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_account_credential_categories_name ON account_credential_categories(name COLLATE NOCASE)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_account_credential_categories_sort ON account_credential_categories(sort_order ASC, name COLLATE NOCASE ASC)'),
       db.prepare(`CREATE TABLE IF NOT EXISTS account_history (
         history_id INTEGER PRIMARY KEY AUTOINCREMENT,
         account_serial TEXT NOT NULL,

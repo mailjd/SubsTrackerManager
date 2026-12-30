@@ -179,6 +179,25 @@ function createFakeD1() {
         has_qq: hasCredential(r, 'qq') ? 1 : 0,
         has_legacy: 0
       }));
+      // v03.06.08：序號自然排序 SQL（CASE WHEN ... GLOB）與其他排序的自然序號 tie-break
+      const serialGroup = (v) => /^公司\d+號$/.test(v) ? 0 : /^个人\d+號$/.test(v) ? 1
+        : v === '配音供应商' ? 3 : 2;
+      const compareSerial = (x, y) => {
+        const a = String(x || ''); const b = String(y || '');
+        const ga = serialGroup(a); const gb = serialGroup(b);
+        if (ga !== gb) return ga - gb;
+        if (ga === 0 || ga === 1) {
+          const diff = Number(a.slice(2, -1)) - Number(b.slice(2, -1));
+          if (diff) return diff;
+        }
+        return a.localeCompare(b, 'zh-Hans-CN', { numeric: true });
+      };
+      if (s.includes('ORDER BY CASE WHEN')) {
+        const dir = /END (ASC|DESC)/.exec(s)?.[1] === 'DESC' ? -1 : 1;
+        rows.sort((a, b) => (compareSerial(a.account_serial, b.account_serial) ||
+          String(a.account).localeCompare(String(b.account))) * dir);
+        return rows.slice(offset, offset + limit);
+      }
       const order = s.match(/ORDER BY (a\.\w+|has_\w+)(?: COLLATE NOCASE)? (ASC|DESC)/);
       const key = order[1].replace('a.', '');
       const dir = order[2] === 'DESC' ? -1 : 1;
@@ -187,7 +206,7 @@ function createFakeD1() {
           ? a[key] - b[key]
           : String(a[key] || '').localeCompare(String(b[key] || ''));
         if (cmp !== 0) return cmp * dir;
-        return String(a.account_serial).localeCompare(String(b.account_serial)) ||
+        return compareSerial(a.account_serial, b.account_serial) ||
           String(a.account).localeCompare(String(b.account));
       });
       return rows.slice(offset, offset + limit);
@@ -196,6 +215,13 @@ function createFakeD1() {
       return [...tables.accounts].sort((a, b) =>
         String(a.account_serial).localeCompare(String(b.account_serial)) ||
         String(a.account).localeCompare(String(b.account)));
+    }
+    if (s.startsWith('SELECT account, credential_type FROM account_credentials')) {
+      return tables.account_credentials
+        .filter((r) => String(r.credential_type).startsWith('tool:') && binds.includes(r.account));
+    }
+    if (s.startsWith('SELECT id, name, sort_order, created_at, updated_at FROM account_credential_categories')) {
+      return [];
     }
     if (s.startsWith('SELECT account, credential_type, password_encrypted FROM account_credentials')) {
       return [...tables.account_credentials];
@@ -335,10 +361,11 @@ describe('Batch D filters 篩選組合', () => {
 
     const page1 = await listPaged(d1Env, { filters: { accountType: ['主账号'] }, page: 1, pageSize: 10 });
     expect(page1).toMatchObject({ total: 15, page: 1, pageSize: 10, totalPages: 2 });
+    // v03.06.08 需求3：預設帳號序號自然升序（公司01→公司15→个人01）
     expect(page1.items.map((item) => item.account)).toEqual(
-      ['b1@x', 'a2@x', 'a1@x', 'd4@x', 'd5@x', 'd6@x', 'd7@x', 'd8@x', 'd9@x', 'd10@x']);
+      ['a1@x', 'a2@x', 'd4@x', 'd5@x', 'd6@x', 'd7@x', 'd8@x', 'd9@x', 'd10@x', 'd11@x']);
     const page2 = await listPaged(d1Env, { filters: { accountType: ['主账号'] }, page: 2, pageSize: 10 });
-    expect(page2.items.map((item) => item.account)).toEqual(['d11@x', 'd12@x', 'd13@x', 'd14@x', 'd15@x']);
+    expect(page2.items.map((item) => item.account)).toEqual(['d12@x', 'd13@x', 'd14@x', 'd15@x', 'b1@x']);
     const clamped = await listPaged(d1Env, { filters: { accountType: ['主账号'] }, page: 99, pageSize: 10 });
     expect(clamped.page).toBe(2);
   });

@@ -90,7 +90,7 @@ describe('Batch D 帳號密碼表頭篩選', () => {
     ]);
     expect(logic.ACCOUNT_FILTER_FIELDS).not.toContain('select');
     expect(logic.ACCOUNT_FILTER_FIELDS).not.toContain('actions');
-    expect(html).toContain('if(!ACCOUNT_FILTER_FIELDS.includes(col))return;');
+    expect(html).toContain("if(!ACCOUNT_FILTER_FIELDS.includes(col)&&!col.startsWith('tool:'))return;");
   });
 
   it('filters 組裝：exclude 本欄、空陣列（全不選）保留、無篩選回空字串', () => {
@@ -128,8 +128,8 @@ describe('Batch D 帳號密碼表頭篩選', () => {
 });
 
 describe('Batch D 雙 Tab 版面狀態分離', () => {
-  it('帳號 Tab 舊 layout/template key 不變（舊模板即帳號 Tab）', () => {
-    expect(html).toContain("const LAYOUT_KEY='databaseTableLayoutV1', TEMPLATE_KEY='databaseTableTemplatesV1'");
+  it('帳號 Tab layout key 版本化 V2（遷移 V1）、template key 不變（舊模板即帳號 Tab）', () => {
+    expect(html).toContain("const LAYOUT_KEY='databaseTableLayoutV2', LEGACY_LAYOUT_KEY='databaseTableLayoutV1', TEMPLATE_KEY='databaseTableTemplatesV1'");
     expect(html).toContain("TEMPLATE_API='/api/ui-preferences/table-templates/database'");
   });
 

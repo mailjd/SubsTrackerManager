@@ -278,7 +278,7 @@
               <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Database · 账号数据库</h1>
               <span class="inline-flex items-center rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1 text-xs font-semibold">D1 Accounts</span>
             </div>
-            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">独立管理账号序号、账号、实名人、账号类型，以及 Tapnow / 即梦 / 微信 / QQ 四组独立加密密码。Admin 为只读模式（只显示密码状态）；进入 SuperAdmin mode 后才可编辑修改并显示明文。</p>
+            <p class="db-help text-sm text-gray-500 mt-2 max-w-3xl">独立管理账号序号、账号、实名人、账号类型，以及 Tapnow / 即梦 / 微信 / QQ 与自訂工具密碼分類的獨立加密密碼。Admin 为只读模式（只显示密码状态）；进入 SuperAdmin mode 后才可编辑修改并显示明文。</p>
           </div>
         </div>
         <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center lg:items-stretch xl:items-center gap-2 lg:flex-shrink-0">
@@ -305,6 +305,9 @@
           </button>
           <button id="exportAccountsBtn" type="button" class="hidden inline-flex items-center justify-center border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
             <i class="fas fa-file-export mr-2"></i>導出全部數據
+          </button>
+          <button id="managePasswordCategoriesBtn" type="button" class="hidden inline-flex items-center justify-center border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-4 py-2.5 rounded-lg text-sm font-medium transition">
+            <i class="fas fa-key mr-2"></i>工具密碼分類
           </button>
           <button id="addAccountBtn" type="button" class="inline-flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
             <i class="fas fa-plus mr-2"></i>新增账号
@@ -346,7 +349,7 @@
       <div class="text-xs text-gray-500 mt-2">支持拖动资料表头位置、双击表头自动排序、表头右侧箭头设置排序与筛选、拖动列边缘调整宽度、最多 5 个显示模板、双击资料单格编辑、复制/粘贴与暂存修改。选择列固定最左、操作列固定最右，避免最後修改時間右侧出现异常勾选/输入栏。密码列维持安全状态显示，不开放表格内明文编辑。</div>
     </div>
 
-    <div class="table-wrap bg-white rounded-lg overflow-hidden border border-gray-200">
+    <div class="table-wrap sticky-pagination-host bg-white rounded-lg overflow-hidden border border-gray-200">
       <div class="overflow-x-auto">
         <table id="accountsTable" class="w-full divide-y divide-gray-200 responsive-table db-grid-table">
           <thead class="bg-gray-50">
@@ -373,7 +376,7 @@
         <i class="fas fa-database text-4xl text-gray-300 mb-3"></i>
         <div>暂无账号数据</div>
       </div>
-      <div class="px-4 py-3 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div class="sticky-pagination px-4 py-3 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div id="pageSummary" class="text-sm text-gray-500">第 1 页</div>
         <div class="flex items-center gap-2">
           <select id="pageSize" class="px-2 py-1.5 border border-gray-300 rounded-md text-sm bg-white">
@@ -611,6 +614,16 @@
               <div class="relative"><input id="passwordQq" type="password" class="credential-input w-full px-3 py-2 pr-10 border border-gray-300 rounded-md bg-white" data-type="qq"><button type="button" class="toggle-credential absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600" data-target="passwordQq"><i class="fas fa-eye"></i></button></div>
               <label id="clearQqWrap" class="hidden mt-2 inline-flex items-center text-xs text-red-600"><input id="clearQq" type="checkbox" class="mr-2">清除 QQ 密码</label>
             </div>
+            <!-- v03.06.08 需求1：工具密碼分類欄位由分類清單自動生成 -->
+            <div id="toolPasswordFields" class="contents"></div>
+            <div class="rounded-lg border border-dashed border-indigo-300 p-4 bg-indigo-50">
+              <label for="newToolCategoryName" class="block text-sm font-medium text-indigo-800 mb-1">新增工具密碼分類</label>
+              <div class="flex gap-2">
+                <input id="newToolCategoryName" type="text" maxlength="40" placeholder="例如：LibTV / ChatGPT" class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-md bg-white">
+                <button id="addToolCategoryBtn" type="button" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-medium whitespace-nowrap"><i class="fas fa-plus mr-1"></i>新增分類</button>
+              </div>
+              <p class="text-xs text-indigo-700 mt-2">新增後表單與帳號表自動增加對應密碼欄位；分類改名/刪除/排序在「工具密碼分類」管理。</p>
+            </div>
           </div>
           <div id="legacyPasswordNotice" class="hidden mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <div class="font-semibold"><i class="fas fa-exclamation-triangle mr-1"></i>检测到旧版单一密码</div>
@@ -625,6 +638,30 @@
           <button id="saveAccountBtn" type="submit" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"><i class="fas fa-save mr-2"></i>保存</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- v03.06.08 需求1：工具密碼分類管理（SuperAdmin） -->
+  <div id="passwordCategoryModal" class="fixed inset-0 z-50 hidden bg-gray-900 bg-opacity-50 overflow-y-auto">
+    <div class="relative max-w-2xl mx-4 md:mx-auto my-10 bg-white rounded-xl shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-semibold text-gray-900"><i class="fas fa-key mr-2 text-indigo-600"></i>工具密碼分類</h2>
+          <p class="text-xs text-gray-500 mt-1">新增分類後，帳號表與新增/編輯表單自動增加對應密碼欄位，加密儲存與固定欄一致。刪除仍有密碼的分類會先阻止並要求二次確認。</p>
+        </div>
+        <button id="closePasswordCategoryModal" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="關閉"><i class="fas fa-times text-xl"></i></button>
+      </div>
+      <div class="p-6 space-y-4">
+        <div class="flex gap-2">
+          <input id="categoryManagerNewName" type="text" maxlength="40" placeholder="輸入新分類名稱，例如：LibTV" class="flex-1 min-w-0 px-3 py-2.5 border border-gray-300 rounded-lg bg-white">
+          <button id="categoryManagerAddBtn" type="button" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium whitespace-nowrap"><i class="fas fa-plus mr-1"></i>新增分類</button>
+        </div>
+        <div id="passwordCategoryList" class="space-y-2 text-sm text-gray-500">正在載入...</div>
+        <div id="passwordCategoryError" class="hidden text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2"></div>
+      </div>
+      <div class="px-6 py-4 border-t border-gray-200 flex justify-end">
+        <button id="donePasswordCategoryBtn" type="button" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium">完成</button>
+      </div>
     </div>
   </div>
 
@@ -652,7 +689,7 @@
   </div>
 
   <script>
-    let state = { page: 1, pageSize: 20, q: '', totalPages: 0, total: 0, sortKey: 'updatedAt', sortDir: 'desc' };
+    let state = { page: 1, pageSize: 20, q: '', totalPages: 0, total: 0, sortKey: 'accountSerial', sortDir: 'asc' };
     let databaseCurrentItems = [];
     let superAdminState = { configured: false, unlocked: false };
     const bodyEl = document.getElementById('accountsBody');
@@ -664,6 +701,168 @@
       { type: 'qq', label: 'QQ', inputId: 'passwordQq', clearId: 'clearQq', wrapId: 'clearQqWrap' }
     ];
 
+    // ── v03.06.08 需求1：工具密碼分類 ──────────────────────────────
+    // 分類清單來自 /api/accounts/password-categories；欄位 type='tool:<id>'，
+    // 表格欄/表單欄/篩選欄全部由此清單自動生成。管理操作 SuperAdmin 限定
+    // （後端非 GET 門禁），Admin 只讀只渲染欄位與密碼狀態。
+    let passwordCategories = [];
+    function toolCredentialType(category) { return 'tool:' + category.id; }
+    function allCredentialDefs() {
+      return credentialDefs.concat(passwordCategories.map((category) => ({
+        type: toolCredentialType(category), label: category.name, dynamic: true, categoryId: category.id
+      })));
+    }
+    function renderToolPasswordFields() {
+      const wrap = document.getElementById('toolPasswordFields');
+      if (!wrap) return;
+      // 重建前保留已輸入值（表單開啟中新增分類時不丟失輸入）
+      const preserved = {};
+      wrap.querySelectorAll('[data-tool-password-input]').forEach((input) => {
+        preserved[input.dataset.toolPasswordInput] = input.value;
+      });
+      wrap.innerHTML = passwordCategories.map((category) => {
+        const type = toolCredentialType(category);
+        const inputId = 'toolPassword-' + category.id;
+        return '<div class="rounded-lg border border-gray-200 p-4 bg-gray-50">' +
+          '<label for="' + inputId + '" class="block text-sm font-medium text-gray-700 mb-1">' + escapeHtml(category.name) + ' 密码</label>' +
+          '<div class="relative"><input id="' + inputId + '" type="password" class="credential-input w-full px-3 py-2 pr-10 border border-gray-300 rounded-md bg-white" data-tool-password-input="' + type + '">' +
+          '<button type="button" class="toggle-credential absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600" data-target="' + inputId + '"><i class="fas fa-eye"></i></button></div>' +
+          '<label class="hidden mt-2 inline-flex items-center text-xs text-red-600" data-tool-clear-wrap="' + type + '"><input type="checkbox" class="mr-2" data-tool-clear="' + type + '">清除' + escapeHtml(category.name) + '密码</label>' +
+          '</div>';
+      }).join('');
+      wrap.querySelectorAll('[data-tool-password-input]').forEach((input) => {
+        if (preserved[input.dataset.toolPasswordInput]) input.value = preserved[input.dataset.toolPasswordInput];
+      });
+    }
+    async function loadPasswordCategories() {
+      try {
+        const data = await api('/api/accounts/password-categories');
+        passwordCategories = Array.isArray(data.items) ? data.items : [];
+      } catch (error) {
+        passwordCategories = [];
+      }
+      renderToolPasswordFields();
+      try {
+        const known = new Set(passwordCategories.map((c) => toolCredentialType(c)));
+        let pruned = false;
+        Object.keys(accountHeaderFilters).forEach((field) => {
+          if (field.startsWith('tool:') && !known.has(field)) { delete accountHeaderFilters[field]; pruned = true; }
+        });
+        if (pruned) saveAccountHeaderFilters();
+      } catch (error) { /* 篩選狀態未初始化時跳過 */ }
+      if (typeof window.__setAccountToolColumns === 'function') window.__setAccountToolColumns(passwordCategories);
+      renderPasswordCategoryList();
+      return passwordCategories;
+    }
+    function categoryError(message) {
+      const el = document.getElementById('passwordCategoryError');
+      if (!el) return;
+      el.textContent = message || '';
+      el.classList.toggle('hidden', !message);
+    }
+    function renderPasswordCategoryList() {
+      const list = document.getElementById('passwordCategoryList');
+      if (!list) return;
+      if (!passwordCategories.length) {
+        list.innerHTML = '<div class="text-gray-400 py-3">尚未新增工具密碼分類。新增後帳號表與表單會自動增加對應欄位。</div>';
+        return;
+      }
+      list.innerHTML = passwordCategories.map((category, index) =>
+        '<div class="flex flex-wrap items-center gap-2 border border-gray-200 rounded-lg px-3 py-2" data-category-row="' + escapeHtml(category.id) + '">' +
+          '<span class="text-gray-400 text-xs w-6">' + (index + 1) + '</span>' +
+          '<input type="text" maxlength="40" value="' + escapeHtml(category.name) + '" data-category-name="' + escapeHtml(category.id) + '" class="flex-1 min-w-32 px-2.5 py-1.5 border border-gray-300 rounded-md bg-white text-sm">' +
+          '<span class="text-xs text-gray-500 whitespace-nowrap">已設置密碼 ' + Number(category.passwordCount || 0) + ' 個</span>' +
+          '<button type="button" data-category-action="rename" data-category-id="' + escapeHtml(category.id) + '" class="px-2.5 py-1.5 text-sm border border-indigo-200 text-indigo-700 rounded-md bg-white hover:bg-indigo-50">改名</button>' +
+          '<button type="button" data-category-action="up" data-category-id="' + escapeHtml(category.id) + '" ' + (index === 0 ? 'disabled ' : '') + 'class="px-2 py-1.5 text-sm border border-gray-300 rounded-md bg-white disabled:opacity-40" title="上移" aria-label="上移">↑</button>' +
+          '<button type="button" data-category-action="down" data-category-id="' + escapeHtml(category.id) + '" ' + (index === passwordCategories.length - 1 ? 'disabled ' : '') + 'class="px-2 py-1.5 text-sm border border-gray-300 rounded-md bg-white disabled:opacity-40" title="下移" aria-label="下移">↓</button>' +
+          '<button type="button" data-category-action="delete" data-category-id="' + escapeHtml(category.id) + '" class="px-2.5 py-1.5 text-sm border border-red-300 text-red-700 rounded-md bg-white hover:bg-red-50">刪除</button>' +
+        '</div>'
+      ).join('');
+    }
+    async function addPasswordCategory(name) {
+      const value = String(name || '').trim();
+      if (!value) { categoryError('請輸入分類名稱'); return false; }
+      try {
+        await api('/api/accounts/password-categories', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: value })
+        });
+        categoryError('');
+        if (typeof loadPasswordCategories === 'function') await loadPasswordCategories();
+        await loadAccounts();
+        showToast('已新增工具密碼分類「' + value + '」，表單與帳號表已增加欄位', 'success');
+        return true;
+      } catch (error) {
+        categoryError(error.message);
+        showToast(error.message, 'error');
+        return false;
+      }
+    }
+    async function handleCategoryAction(action, categoryId) {
+      const category = passwordCategories.find((c) => c.id === categoryId);
+      if (!category) return;
+      try {
+        if (action === 'rename') {
+          const input = document.querySelector('[data-category-name="' + CSS.escape(categoryId) + '"]');
+          const name = input ? input.value.trim() : '';
+          if (!name || name === category.name) return;
+          await api('/api/accounts/password-categories/item?id=' + encodeURIComponent(categoryId), {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
+          });
+          showToast('分類已改名為「' + name + '」（密碼不變）', 'success');
+        } else if (action === 'up' || action === 'down') {
+          const ids = passwordCategories.map((c) => c.id);
+          const index = ids.indexOf(categoryId);
+          const target = action === 'up' ? index - 1 : index + 1;
+          if (target < 0 || target >= ids.length) return;
+          [ids[index], ids[target]] = [ids[target], ids[index]];
+          await api('/api/accounts/password-categories/reorder', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids })
+          });
+        } else if (action === 'delete') {
+          const count = Number(category.passwordCount || 0);
+          if (!confirm('確定刪除工具密碼分類「' + category.name + '」嗎？' +
+            (count ? '\n此分類仍有 ' + count + ' 個帳號保存了密碼，刪除會一併刪除這些密碼，無法還原。' : '\n此分類目前沒有已設置的密碼。'))) return;
+          try {
+            await api('/api/accounts/password-categories/item?id=' + encodeURIComponent(categoryId), {
+              method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ force: false })
+            });
+          } catch (error) {
+            // 後端有密碼時阻止刪除（409 CATEGORY_IN_USE），二次確認才 force。
+            if (!confirm(error.message + '\n\n再次確認：連同這些密碼一併刪除？')) return;
+            await api('/api/accounts/password-categories/item?id=' + encodeURIComponent(categoryId), {
+              method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ force: true })
+            });
+          }
+          showToast('已刪除分類「' + category.name + '」', 'success');
+        } else {
+          return;
+        }
+        categoryError('');
+        if (typeof loadPasswordCategories === 'function') await loadPasswordCategories();
+        await loadAccounts();
+      } catch (error) {
+        categoryError(error.message);
+        showToast(error.message, 'error');
+      }
+    }
+    function openPasswordCategoryModal() {
+      if (!superAdminState.unlocked) { showToast('工具密碼分類管理需要先進入 SuperAdmin mode', 'error'); return; }
+      categoryError('');
+      renderPasswordCategoryList();
+      document.getElementById('passwordCategoryModal').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      loadPasswordCategories();
+    }
+    function closePasswordCategoryModal() {
+      document.getElementById('passwordCategoryModal').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+    }
+
     // ── Batch D：帳號密碼表頭篩選（後端 facets + filters 參數） ─────────
     // 篩選狀態只屬帳號 Tab，獨立 key；欄序/欄寬/模板沿用舊 database key 不變。
     const ACCOUNT_FILTER_KEY = 'databaseAccountsHeaderFiltersV1';
@@ -674,7 +873,7 @@
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
         const out = {};
         Object.entries(parsed).forEach(([field, values]) => {
-          if (ACCOUNT_FILTER_FIELDS.includes(field) && Array.isArray(values)) out[field] = values.map((v) => String(v));
+          if ((ACCOUNT_FILTER_FIELDS.includes(field) || /^tool:[A-Za-z0-9][A-Za-z0-9_-]*$/.test(field)) && Array.isArray(values)) out[field] = values.map((v) => String(v));
         });
         return out;
       } catch (error) { return {}; }
@@ -694,7 +893,8 @@
     // 空陣列代表「全不選」，必須保留送出，不能當作未篩選丟掉。
     function buildAccountFiltersParam(excludeField) {
       const out = {};
-      ACCOUNT_FILTER_FIELDS.forEach((field) => {
+      // v03.06.08：工具密碼分類欄同為表頭篩選欄（已設置/未設置）
+      ACCOUNT_FILTER_FIELDS.concat((typeof passwordCategories !== 'undefined' ? passwordCategories : []).map((c) => 'tool:' + c.id)).forEach((field) => {
         if (field !== excludeField && Array.isArray(accountHeaderFilters[field])) out[field] = accountHeaderFilters[field].slice();
       });
       return Object.keys(out).length ? JSON.stringify(out) : '';
@@ -793,6 +993,7 @@
         // 都延遲到首次切到「帳號密碼」才執行。
         if (typeof window.__initDatabaseAccountsTable === 'function') window.__initDatabaseAccountsTable();
         await loadSuperAdminStatus();
+        if (typeof loadPasswordCategories === 'function') await loadPasswordCategories();
         await loadAccounts();
       })();
       return accountsTabInitPromise;
@@ -1828,19 +2029,24 @@
         openSuperAdminModal();
         return;
       }
-      if (!confirm('警告：導出全部帳號數據\n\n導出 Excel 包含全部帳號的明文密碼（Tapnow / 即夢 / 微信 / QQ / 舊版密碼）。請妥善保管，不要外傳。\n\n確定導出嗎？')) return;
+      if (!confirm('警告：導出全部帳號數據\n\n導出 Excel 包含全部帳號的明文密碼（Tapnow / 即夢 / 微信 / QQ / 工具密碼分類 / 舊版密碼）。請妥善保管，不要外傳。\n\n確定導出嗎？')) return;
       if (!confirm('再次確認：即將下載含明文密碼的完整帳號庫 Excel。')) return;
       try {
         if (typeof XLSX === 'undefined') throw new Error('Excel 組件未載入，請檢查網絡後重試');
         const data = await api('/api/accounts/export');
         const items = Array.isArray(data.items) ? data.items : [];
-        const headers = ['账号序号', '账号', '实名人', '账号类型', 'Tapnow密码', '即梦密码', '微信密码', 'QQ密码', '旧版密码', '公/私', '状态', '创建时间', '最後修改時間'];
+        const exportCategories = Array.isArray(data.passwordCategories) ? data.passwordCategories : passwordCategories;
+        const headers = ['账号序号', '账号', '实名人', '账号类型', 'Tapnow密码', '即梦密码', '微信密码', 'QQ密码']
+          .concat(exportCategories.map((c) => c.name + '密码'))
+          .concat(['旧版密码', '公/私', '状态', '创建时间', '最後修改時間']);
         const rows = [headers].concat(items.map((item) => [
           item.accountSerial || '', item.account || '', item.realName || '', item.accountType || '',
-          item.tapnowPassword || '', item.jimengPassword || '', item.wechatPassword || '', item.qqPassword || '',
-          item.legacyPassword || '', item.ownership || '', item.status || '生效',
-          item.createdAt || '', item.updatedAt || ''
-        ]));
+          item.tapnowPassword || '', item.jimengPassword || '', item.wechatPassword || '', item.qqPassword || ''
+        ].concat(exportCategories.map((c) => (item.toolPasswords && item.toolPasswords[c.name]) || ''))
+          .concat([
+            item.legacyPassword || '', item.ownership || '', item.status || '生效',
+            item.createdAt || '', item.updatedAt || ''
+          ])));
         const ws = XLSX.utils.aoa_to_sheet(rows);
         ws['!cols'] = headers.map(() => ({ wch: 20 }));
         const wb = XLSX.utils.book_new();
@@ -1910,7 +2116,7 @@
       }
       // Batch I 需求 9：Admin 只讀——隱藏新增/導入/模板等寫入口，表格段讀取同一標記。
       window.__accountDbReadOnly = !superAdminState.unlocked;
-      ['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn'].forEach((id) => {
+      ['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn', 'managePasswordCategoriesBtn'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('hidden', !superAdminState.unlocked);
       });
@@ -2057,6 +2263,10 @@
           '<td data-col="jimeng" data-label="即梦密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="jimeng:' + encoded + '">' + passwordStatusCell(item, 'jimeng', '即梦') + '</td>' +
           '<td data-col="wechat" data-label="微信密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="wechat:' + encoded + '">' + passwordStatusCell(item, 'wechat', '微信') + '</td>' +
           '<td data-col="qq" data-label="QQ 密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="qq:' + encoded + '">' + passwordStatusCell(item, 'qq', 'QQ') + '</td>' +
+          passwordCategories.map((category) => {
+            const type = toolCredentialType(category);
+            return '<td data-col="' + type + '" data-label="' + escapeHtml(category.name) + ' 密码" class="px-4 py-4 text-sm min-w-36" data-password-cell="' + type + ':' + encoded + '">' + passwordStatusCell(item, type, category.name) + '</td>';
+          }).join('') +
           '<td data-col="updatedAt" data-label="最後修改時間" class="px-4 py-4 text-sm text-gray-500 whitespace-nowrap">' + escapeHtml(formatTime(item.updatedAt)) + '</td>' +
           '<td data-col="actions" data-label="操作" class="px-4 py-4 text-sm text-right whitespace-nowrap">' +
             (writable
@@ -2094,13 +2304,13 @@
           if (!data.superAdminUnlocked) { sessionExpired = true; return; }
           const passwords = data.account && data.account.passwords ? data.account.passwords : {};
           const failed = data.account && data.account.passwordDecryptFailed ? data.account.passwordDecryptFailed : {};
-          credentialDefs.forEach((def) => {
+          allCredentialDefs().forEach((def) => {
             if (item.credentialStatus && item.credentialStatus[def.type]) {
               setCredentialCell(encoded, def.type, passwords[def.type] || '', !!failed[def.type]);
             }
           });
         } catch (error) {
-          credentialDefs.forEach((def) => {
+          allCredentialDefs().forEach((def) => {
             if (item.credentialStatus && item.credentialStatus[def.type]) setCredentialCell(encoded, def.type, '', true);
           });
         }
@@ -2123,6 +2333,11 @@
     }
 
     function resetCredentialInputs() {
+      document.querySelectorAll('[data-tool-password-input]').forEach((input) => {
+        input.value = ''; input.type = 'password'; input.placeholder = '可设置新密码';
+      });
+      document.querySelectorAll('[data-tool-clear]').forEach((box) => { box.checked = false; });
+      document.querySelectorAll('[data-tool-clear-wrap]').forEach((wrap) => wrap.classList.add('hidden'));
       credentialDefs.forEach((def) => {
         const input = document.getElementById(def.inputId);
         input.value = '';
@@ -2198,6 +2413,18 @@
           document.getElementById(def.clearId).checked = false;
           document.getElementById(def.wrapId).classList.toggle('hidden', !has);
         });
+        document.querySelectorAll('[data-tool-password-input]').forEach((input) => {
+          const type = input.dataset.toolPasswordInput;
+          const has = !!(item.credentialStatus && item.credentialStatus[type]);
+          input.value = data.superAdminUnlocked && item.passwords ? (item.passwords[type] || '') : '';
+          input.type = 'password';
+          input.placeholder = has ? (data.superAdminUnlocked ? '当前密码已载入，可修改' : 'Admin mode：留空保留原密码') : '可设置新密码';
+        });
+        document.querySelectorAll('[data-tool-clear]').forEach((box) => { box.checked = false; });
+        document.querySelectorAll('[data-tool-clear-wrap]').forEach((wrap) => {
+          const type = wrap.dataset.toolClearWrap;
+          wrap.classList.toggle('hidden', !(item.credentialStatus && item.credentialStatus[type]));
+        });
         const legacyNotice = document.getElementById('legacyPasswordNotice');
         const legacyValue = document.getElementById('legacyPasswordValue');
         legacyNotice.classList.toggle('hidden', !item.hasLegacyPassword);
@@ -2236,6 +2463,12 @@
         const value = document.getElementById(def.inputId).value;
         const clear = !!document.getElementById(def.clearId).checked;
         if (value.length > 0 || clear) passwords[def.type] = clear ? '' : value;
+      });
+      document.querySelectorAll('[data-tool-password-input]').forEach((input) => {
+        const type = input.dataset.toolPasswordInput;
+        const clearBox = document.querySelector('[data-tool-clear="' + CSS.escape(type) + '"]');
+        const clear = !!(clearBox && clearBox.checked);
+        if (input.value.length > 0 || clear) passwords[type] = clear ? '' : input.value;
       });
       if (Object.keys(passwords).length > 0) payload.passwords = passwords;
       if (originalAccount && document.getElementById('clearLegacyPassword').checked) payload.clearLegacyPassword = true;
@@ -2507,11 +2740,20 @@
         legacyPassword: ['密码', '旧版密码', 'password']
       };
       const mapping = {};
+      const toolMapping = {};
       let recognized = 0;
       Object.entries(aliases).forEach(([key, names]) => {
         const index = first.findIndex((value) => names.some((name) => value.toLowerCase() === name.toLowerCase()));
         if (index >= 0) { mapping[key] = index; recognized += 1; }
       });
+      if (recognized >= 2) {
+        const claimed = new Set(Object.values(mapping));
+        first.forEach((header, index) => {
+          if (claimed.has(index)) return;
+          const match = String(header || '').match(/^(.+?)密码$/);
+          if (match && match[1].trim()) toolMapping[match[1].trim()] = index;
+        });
+      }
       const hasHeader = recognized >= 2;
       if (!hasHeader) {
         const maxCols = Math.max(...table.map((row) => row.length));
@@ -2542,10 +2784,15 @@
           const wechatPassword = String(item.cells[mapping.wechatPassword] == null ? '' : item.cells[mapping.wechatPassword]);
           const qqPassword = String(item.cells[mapping.qqPassword] == null ? '' : item.cells[mapping.qqPassword]);
           const legacyPassword = String(item.cells[mapping.legacyPassword] == null ? '' : item.cells[mapping.legacyPassword]);
+          const toolPasswords = {};
+          Object.entries(toolMapping).forEach(([name, index]) => {
+            const value = String(item.cells[index] == null ? '' : item.cells[index]);
+            if (value.length > 0) toolPasswords[name] = value;
+          });
           const errors = [];
           if (!serial) errors.push('账号序号不能为空');
           if (!account) errors.push('账号不能为空');
-          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownership, status, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword }, errors };
+          return { sourceRow: item.sourceRow, data: { __sourceRow: item.sourceRow, accountSerial: serial, account, realName, accountType, ownership, status, tapnowPassword, jimengPassword, wechatPassword, qqPassword, legacyPassword, toolPasswords }, errors };
         });
 
       // 文件内部重复也在前端先拦截；全覆盖后端还会再次验证。
@@ -2753,6 +3000,22 @@
     document.getElementById('cancelSuperAdminBtn').addEventListener('click', closeSuperAdminModal);
     document.getElementById('superAdminModal').addEventListener('click', (e) => { if (e.target.id === 'superAdminModal') closeSuperAdminModal(); });
     document.getElementById('addAccountBtn').addEventListener('click', openCreateModal);
+    document.getElementById('managePasswordCategoriesBtn').addEventListener('click', openPasswordCategoryModal);
+    document.getElementById('closePasswordCategoryModal').addEventListener('click', closePasswordCategoryModal);
+    document.getElementById('donePasswordCategoryBtn').addEventListener('click', closePasswordCategoryModal);
+    document.getElementById('passwordCategoryModal').addEventListener('click', (e) => {
+      if (e.target.id === 'passwordCategoryModal') closePasswordCategoryModal();
+      const button = e.target.closest('[data-category-action]');
+      if (button) handleCategoryAction(button.dataset.categoryAction, button.dataset.categoryId);
+    });
+    document.getElementById('categoryManagerAddBtn').addEventListener('click', async () => {
+      const input = document.getElementById('categoryManagerNewName');
+      if (await addPasswordCategory(input.value)) input.value = '';
+    });
+    document.getElementById('addToolCategoryBtn').addEventListener('click', async () => {
+      const input = document.getElementById('newToolCategoryName');
+      if (await addPasswordCategory(input.value)) input.value = '';
+    });
     document.getElementById('openAccountImportBtn').addEventListener('click', openAccountImportModal);
     document.getElementById('readAccountExcelBtn').addEventListener('click', readAccountExcelFile);
     document.getElementById('accountImportFile').addEventListener('change', readAccountExcelFile);
@@ -2779,14 +3042,14 @@
     document.getElementById('accountOwnership').addEventListener('change', () => {
       if (!document.getElementById('originalAccount').value) fillAutoSerial();
     });
-    document.querySelectorAll('.toggle-credential').forEach((button) => {
-      button.addEventListener('click', () => {
-        const input = document.getElementById(button.dataset.target || '');
-        const icon = button.querySelector('i');
-        if (!input || !icon) return;
-        input.type = input.type === 'password' ? 'text' : 'password';
-        icon.className = input.type === 'password' ? 'fas fa-eye' : 'fas fa-eye-slash';
-      });
+    document.addEventListener('click', (e) => {
+      const button = e.target.closest('.toggle-credential');
+      if (!button) return;
+      const input = document.getElementById(button.dataset.target || '');
+      const icon = button.querySelector('i');
+      if (!input || !icon) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+      icon.className = input.type === 'password' ? 'fas fa-eye' : 'fas fa-eye-slash';
     });
     document.getElementById('prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; loadAccounts(); } });
     document.getElementById('nextPage').addEventListener('click', () => { if (state.page < state.totalPages) { state.page++; loadAccounts(); } });
@@ -2818,7 +3081,7 @@
   </script>
 <script>
 (function(){
-  const COLS = [
+  const BASE_COLS = [
     {id:'select',label:'选择',editable:false,sortable:false,width:58},
     {id:'accountSerial',label:'账号序号',editable:true,sortable:true,width:135},
     {id:'ownership',label:'公/私',editable:true,sortable:true,width:100},
@@ -2833,8 +3096,21 @@
     {id:'updatedAt',label:'最後修改時間',editable:false,sortable:true,width:175},
     {id:'actions',label:'操作',editable:false,sortable:false,width:160}
   ];
-  const IDS=COLS.map(c=>c.id), DATA_IDS=COLS.filter(c=>!['select','actions'].includes(c.id)).map(c=>c.id), DEF=Object.fromEntries(COLS.map(c=>[c.id,c]));
-  const LAYOUT_KEY='databaseTableLayoutV1', TEMPLATE_KEY='databaseTableTemplatesV1', TEMPLATE_API='/api/ui-preferences/table-templates/database', EDIT_KEY='databaseTablePendingEditsV1';
+  // v03.06.08 需求1：工具密碼分類欄插入 QQ 與最後修改時間之間，欄定義隨分類清單重建。
+  let toolCategories=[];
+  let COLS=[], IDS=[], DATA_IDS=[], DEF={};
+  function rebuildCols(){
+    COLS=[...BASE_COLS.slice(0,-2),
+      ...toolCategories.map(c=>({id:'tool:'+c.id,label:c.name+' 密码',editable:false,sortable:true,width:145})),
+      BASE_COLS[BASE_COLS.length-2], BASE_COLS[BASE_COLS.length-1]];
+    IDS=COLS.map(c=>c.id);
+    DATA_IDS=COLS.filter(c=>!['select','actions'].includes(c.id)).map(c=>c.id);
+    DEF=Object.fromEntries(COLS.map(c=>[c.id,c]));
+  }
+  rebuildCols();
+  // v03.06.08 需求3：layout key 版本化。V1 舊預設排序(updatedAt desc)視為未自訂，
+  // 遷移到 V2 時改為帳號序號升序；V1 已自訂其他排序則保留用戶選擇。
+  const LAYOUT_KEY='databaseTableLayoutV2', LEGACY_LAYOUT_KEY='databaseTableLayoutV1', TEMPLATE_KEY='databaseTableTemplatesV1', TEMPLATE_API='/api/ui-preferences/table-templates/database', EDIT_KEY='databaseTablePendingEditsV1';
   let selectedAccounts=new Set();
   let dragCol='';
   let activeSortCol='';
@@ -2845,9 +3121,9 @@
   function isReadOnly(){return window.__accountDbReadOnly!==false;}
   function closeChoiceMenu(){document.getElementById('dbChoiceMenu')?.remove();}
   function openChoiceMenu(td){const col=td?.dataset?.col;if(isReadOnly()||!CHOICE_COLS[col])return;closeChoiceMenu();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),current=String(effectiveValue(key,col)||'');const menu=document.createElement('div');menu.id='dbChoiceMenu';menu.className='db-table-sort-menu';menu.dataset.accountKey=key;menu.dataset.col=col;menu.style.width='160px';menu.innerHTML=CHOICE_COLS[col].map(v=>`<button type="button" data-choice-value="${v}" class="${v===current?'font-semibold text-indigo-700':''}">${v}</button>`).join('');document.body.appendChild(menu);const rect=td.getBoundingClientRect();menu.style.left=Math.min(window.innerWidth-180,Math.max(8,rect.left))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-120,rect.bottom+4))+'px';}
-  function defaultLayout(){return {order:['select',...DATA_IDS,'actions'],widths:Object.fromEntries(COLS.map(c=>[c.id,c.width])),sort:{column:'updatedAt',direction:'desc'}};}
-  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id)){if(id==='ownership'){const i=dataOrder.indexOf('accountSerial');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else if(id==='status'){const i=dataOrder.indexOf('ownership');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else dataOrder.push(id);}});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'updatedAt';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'desc';return {order,widths,sort:{column:c,direction:dir}};}
-  function loadLayout(){try{return normalizeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY)||'null'));}catch(_){return defaultLayout();}}
+  function defaultLayout(){return {order:['select',...DATA_IDS,'actions'],widths:Object.fromEntries(COLS.map(c=>[c.id,c.width])),sort:{column:'accountSerial',direction:'asc'}};}
+  function normalizeLayout(raw){const d=defaultLayout(),seen=new Set(),dataOrder=[];(raw&&Array.isArray(raw.order)?raw.order:[]).forEach(id=>{if(DATA_IDS.includes(id)&&!seen.has(id)){seen.add(id);dataOrder.push(id);}});DATA_IDS.forEach(id=>{if(!seen.has(id)){if(id==='ownership'){const i=dataOrder.indexOf('accountSerial');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else if(id==='status'){const i=dataOrder.indexOf('ownership');dataOrder.splice(i>=0?i+1:dataOrder.length,0,id);}else if(id.startsWith('tool:')){const i=dataOrder.indexOf('updatedAt');dataOrder.splice(i>=0?i:dataOrder.length,0,id);}else dataOrder.push(id);}});const order=['select',...dataOrder,'actions'];const widths={...d.widths};if(raw&&raw.widths)IDS.forEach(id=>{const n=Number(raw.widths[id]);if(Number.isFinite(n))widths[id]=Math.max(id==='select'?44:70,Math.min(700,n));});const c=raw?.sort?.column&&DEF[raw.sort.column]?.sortable?raw.sort.column:'accountSerial';const dir=['asc','desc','none'].includes(raw?.sort?.direction)?raw.sort.direction:'asc';return {order,widths,sort:{column:c,direction:dir}};}
+  function loadLayout(){try{const current=JSON.parse(localStorage.getItem(LAYOUT_KEY)||'null');if(current)return normalizeLayout(current);const legacy=JSON.parse(localStorage.getItem(LEGACY_LAYOUT_KEY)||'null');if(legacy){const migrated=normalizeLayout(legacy);if(legacy.sort?.column==='updatedAt'&&legacy.sort?.direction==='desc')migrated.sort={column:'accountSerial',direction:'asc'};try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(migrated));}catch(_){}return migrated;}return defaultLayout();}catch(_){return defaultLayout();}}
   let layout=loadLayout();
   function saveLayout(){localStorage.setItem(LAYOUT_KEY,JSON.stringify(layout));}
   function loadEdits(){try{const x=JSON.parse(sessionStorage.getItem(EDIT_KEY)||'{}');return x&&typeof x==='object'?x:{};}catch(_){return {};}}
@@ -2856,19 +3132,19 @@
   function editCount(){return Object.values(edits).reduce((n,row)=>n+Object.keys(row||{}).length,0);}
   function decodeKey(tr){try{return decodeURIComponent(tr?.dataset?.accountKey||'');}catch(_){return tr?.dataset?.accountKey||'';}}
   function itemFor(key){return (databaseCurrentItems||[]).find(x=>String(x.account)===String(key))||null;}
-  function baseValue(item,col){if(!item)return ''; if(col==='updatedAt')return formatTime(item.updatedAt); if(['tapnow','jimeng','wechat','qq'].includes(col))return item.credentialStatus?.[col]?'已设置':'未设置'; return item[col]??'';}
+  function baseValue(item,col){if(!item)return ''; if(col==='updatedAt')return formatTime(item.updatedAt); if(['tapnow','jimeng','wechat','qq'].includes(col)||col.startsWith('tool:'))return item.credentialStatus?.[col]?'已设置':'未设置'; return item[col]??'';}
   function effectiveValue(key,col){return edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)?edits[key][col]:baseValue(itemFor(key),col);}
   function stageValue(key,col,value){if(isReadOnly())return;const item=itemFor(key);if(!item||!DEF[col]?.editable)return;if(CHOICE_COLS[col]&&!CHOICE_COLS[col].includes(String(value??'').trim()))return;const base=String(baseValue(item,col)??'');const next=String(value??'').trim();if(next===base){if(edits[key]){delete edits[key][col];if(!Object.keys(edits[key]).length)delete edits[key];}}else{if(!edits[key])edits[key]={};edits[key][col]=next;}saveEdits();enhanceRows();}
   function updateActionState(){const ro=isReadOnly();const has=editCount()>0;const save=document.getElementById('saveDatabaseTableEditsBtn'),cancel=document.getElementById('cancelDatabaseTableEditsBtn'),del=document.getElementById('bulkDeleteAccountsBtn');if(save)save.disabled=ro||!has;if(cancel)cancel.disabled=ro||!has;if(del)del.disabled=ro||selectedAccounts.size===0;[save,cancel,del].forEach(b=>{if(b)b.classList.toggle('opacity-50',!!b.disabled);});const clearSel=document.getElementById('clearAccountSelection');if(clearSel)clearSel.disabled=ro;const count=document.getElementById('selectedAccountCount');if(count)count.textContent=`已选 ${selectedAccounts.size} 条`;const all=document.getElementById('selectAllAccountsPage');if(all){all.disabled=ro;const keys=(databaseCurrentItems||[]).map(x=>String(x.account));all.checked=keys.length>0&&keys.every(k=>selectedAccounts.has(k));all.indeterminate=keys.some(k=>selectedAccounts.has(k))&&!all.checked;}}
   function applyLayout(){const table=document.getElementById('accountsTable');if(!table)return;const head=table.tHead?.rows?.[0];if(head){const map=Object.fromEntries([...head.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])head.appendChild(map[id]);});} [...table.tBodies[0]?.rows||[]].forEach(tr=>{const map=Object.fromEntries([...tr.cells].map(c=>[c.dataset.col,c]));layout.order.forEach(id=>{if(map[id])tr.appendChild(map[id]);});});const desktop=window.innerWidth>768;layout.order.forEach(id=>{const w=Number(layout.widths[id]||DEF[id]?.width||120);table.querySelectorAll(`th[data-col="${id}"],td[data-col="${id}"]`).forEach(el=>{el.style.width=desktop?w+'px':'';el.style.minWidth=desktop?w+'px':'';el.style.maxWidth=desktop?w+'px':'';});});}
   function ensureHeaders(){document.querySelectorAll('#accountsTable thead th[data-col]').forEach(th=>{const col=th.dataset.col,def=DEF[col];if(!def)return;if(th.dataset.enhanced!=='1'){th.dataset.enhanced='1';th.draggable=DATA_IDS.includes(col);const label=document.createElement('span');label.className='db-header-label';label.textContent=def.label;th.textContent='';th.appendChild(label);if(def.sortable){th.title='双击自动排序；点击右侧箭头设置排序与筛选';const btn=document.createElement('button');btn.type='button';btn.className='db-sort-btn';btn.dataset.col=col;btn.title='设置排序与筛选';btn.setAttribute('aria-label',def.label+' 排序与筛选设置');btn.innerHTML='<i class="fas fa-caret-down"></i>';th.appendChild(btn);}const grip=document.createElement('span');grip.className='db-resize-grip';grip.dataset.col=col;th.appendChild(grip);}const active=layout.sort?.column===col&&layout.sort.direction!=='none';const filtered=hasAccountHeaderFilter(col);th.classList.toggle('db-header-filtered',filtered);const btn=th.querySelector('.db-sort-btn');if(btn){btn.classList.toggle('active',!!active);btn.classList.toggle('filtered',filtered);btn.title=filtered?'设置排序与筛选（当前列已筛选）':'设置排序与筛选';btn.innerHTML=active?(layout.sort.direction==='asc'?'<i class="fas fa-sort-up"></i>':'<i class="fas fa-sort-down"></i>'):'<i class="fas fa-caret-down"></i>';}});}
-  function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.toggle('db-cell-editable',!isReadOnly());td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else if(col==='status'){const v=value==='停用'?'停用':'生效';td.innerHTML='<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold '+(v==='停用'?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-700')+'">'+v+'</span>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
+  function enhanceRows(){document.querySelectorAll('#accountsBody tr[data-account-key]').forEach(tr=>{const key=decodeKey(tr);const cb=tr.querySelector('.account-row-select');if(cb)cb.checked=selectedAccounts.has(key);tr.classList.toggle('row-selected',selectedAccounts.has(key));tr.querySelectorAll('td[data-col]').forEach(td=>{const col=td.dataset.col;if(DEF[col]?.editable){td.classList.toggle('db-cell-editable',!isReadOnly());td.classList.toggle('db-cell-pending',!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col)));if(!td.querySelector('.db-cell-editor')){const value=effectiveValue(key,col);const pending=!!(edits[key]&&Object.prototype.hasOwnProperty.call(edits[key],col));const item=itemFor(key);if(col==='account'&&!pending&&item?.hasLegacyPassword){td.innerHTML=escapeHtml(String(value||''))+'<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs"><i class="fas fa-exclamation-triangle mr-1"></i>旧版密码待归类</span></div>';}else if(col==='status'){const v=value==='停用'?'停用':'生效';td.innerHTML='<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold '+(v==='停用'?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-700')+'">'+v+'</span>';}else{td.textContent=value===''?'—':String(value);}td.title=String(value||'');}}});});applyCellSelection();updateActionState();}
   function enhance(){ensureHeaders();applyLayout();enhanceRows();}
   // Batch D：表頭下拉 = 升序/降序/清除排序 + 後端 facets 篩選（選擇/操作欄無此按鈕）。
   async function openSortMenu(btn){
     closeSortMenu();
     const col=btn.dataset.col;
-    if(!ACCOUNT_FILTER_FIELDS.includes(col))return;
+    if(!ACCOUNT_FILTER_FIELDS.includes(col)&&!col.startsWith('tool:'))return;
     activeSortCol=col;
     const menu=document.createElement('div');
     menu.id='dbTableSortMenu';menu.className='db-table-sort-menu';
@@ -2963,7 +3239,7 @@
     }
   }
   function closeSortMenu(){document.getElementById('dbTableSortMenu')?.remove();activeSortCol='';}
-  function setSort(col,dir){layout.sort={column:col,direction:dir};saveLayout();state.sortKey=dir==='none'?'updatedAt':col;state.sortDir=dir==='none'?'desc':dir;state.page=1;loadAccounts();}
+  function setSort(col,dir){layout.sort={column:col,direction:dir};saveLayout();state.sortKey=dir==='none'?'accountSerial':col;state.sortDir=dir==='none'?'asc':dir;state.page=1;loadAccounts();}
   function startResize(e){e.preventDefault();e.stopPropagation();const grip=e.target.closest('.db-resize-grip');const col=grip?.dataset.col;if(!col)return;const startX=e.clientX,start=Number(layout.widths[col]||DEF[col].width);function move(ev){layout.widths[col]=Math.max(col==='select'?44:70,Math.min(700,start+ev.clientX-startX));applyLayout();}function up(){document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);saveLayout();}document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);}
   function beginEdit(td){if(isReadOnly()||!td||td.querySelector('.db-cell-editor')||!DEF[td.dataset.col]?.editable||CHOICE_COLS[td.dataset.col])return;commitEditor();const tr=td.closest('tr[data-account-key]'),key=decodeKey(tr),col=td.dataset.col;const input=document.createElement('input');input.type='text';input.className='db-cell-editor';input.value=String(effectiveValue(key,col)||'');td.textContent='';td.appendChild(input);activeEditor={td,input,key,col,initial:input.value};input.focus();input.select();}
   function commitEditor(){if(!activeEditor)return true;const {td,input,key,col,initial}=activeEditor;activeEditor=null;const val=input.value.trim();stageValue(key,col,val);td.textContent=val||'—';return true;}
@@ -2985,9 +3261,9 @@
   async function syncTemplatesWithServer(){const local=loadTemplates();try{const data=await api(TEMPLATE_API,{cache:'no-store'});const remote=normalizeTemplateList(data.templates||[]),merged=mergeTemplateLists(local,remote);saveTemplatesLocal(merged);refreshTemplates();if(JSON.stringify(merged)!==JSON.stringify(remote))await persistTemplatesToServer(merged);}catch(err){console.warn('[Database显示模板] 云端读取失败，继续使用本地模板:',err);refreshTemplates();}}
   function refreshTemplates(selected=''){const sel=document.getElementById('databaseTableTemplateSelect');if(!sel)return;const list=loadTemplates();sel.innerHTML='<option value="">显示模板</option>'+list.map(x=>`<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');sel.value=selected;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=!sel.value;}
   function saveTemplate(){const name=prompt('请输入显示模板名称（最多保存 5 个）');if(name===null)return;const n=name.trim();if(!n)return showToast('模板名称不能为空','error');const list=loadTemplates(),ex=list.find(x=>x.name===n);if(ex){if(!confirm(`已存在模板“${n}”，是否覆盖？`))return;ex.layout=JSON.parse(JSON.stringify(layout));ex.updatedAt=new Date().toISOString();saveTemplates(list);refreshTemplates(ex.id);return showToast('显示模板已更新','success');}if(list.length>=5)return showToast('最多只能保存 5 个显示模板','error');const item={id:'dbtpl_'+Date.now().toString(36),name:n,layout:JSON.parse(JSON.stringify(layout)),updatedAt:new Date().toISOString()};list.push(item);saveTemplates(list);refreshTemplates(item.id);showToast('显示模板已保存','success');}
-  function applyTemplate(id){if(!id){document.getElementById('deleteDatabaseTableTemplateBtn').disabled=true;return;}const item=loadTemplates().find(x=>x.id===id);if(!item)return;layout=normalizeLayout(item.layout);saveLayout();state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;state.page=1;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=false;loadAccounts();}
+  function applyTemplate(id){if(!id){document.getElementById('deleteDatabaseTableTemplateBtn').disabled=true;return;}const item=loadTemplates().find(x=>x.id===id);if(!item)return;layout=normalizeLayout(item.layout);saveLayout();state.sortKey=layout.sort.direction==='none'?'accountSerial':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'asc':layout.sort.direction;state.page=1;document.getElementById('deleteDatabaseTableTemplateBtn').disabled=false;loadAccounts();}
   function deleteTemplate(){const sel=document.getElementById('databaseTableTemplateSelect'),id=sel?.value;if(!id)return;const list=loadTemplates(),item=list.find(x=>x.id===id);if(!item)return;if(!confirm(`确定删除显示模板“${item.name}”吗？`))return;saveTemplates(list.filter(x=>x.id!==id));refreshTemplates();showToast('显示模板已删除','success');}
-  function resetLayout(){layout=defaultLayout();saveLayout();state.sortKey='updatedAt';state.sortDir='desc';state.page=1;loadAccounts();showToast('已恢复 Database 默认 Layout','success');}
+  function resetLayout(){layout=defaultLayout();saveLayout();state.sortKey='accountSerial';state.sortDir='asc';state.page=1;loadAccounts();showToast('已恢复 Database 默认 Layout','success');}
   async function bulkDelete(){if(isReadOnly()){showToast('账号库为只读模式，请先进入 SuperAdmin mode','error');return;}const keys=[...selectedAccounts];if(!keys.length)return;if(!confirm(`第一次确认：即将批量删除 ${keys.length} 条账号记录。
 仍被订阅引用的账号会自动拒绝删除。是否继续？`))return;if(!confirm(`第二次确认：确定永久删除所选 ${keys.length} 条账号？
 系统会一次处理全部选中项，不会在中途停止。`))return;const btn=document.getElementById('bulkDeleteAccountsBtn'),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin mr-1"></i>删除中 0/'+keys.length+'...';try{const data=await api('/api/accounts/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accounts:keys})});const results=Array.isArray(data.results)?data.results:[];const failed=[];for(const item of results){const key=String(item.account||'');if(item.success){selectedAccounts.delete(key);}else{failed.push(`${key||'(未知账号)'}：${item.message||'删除失败'}`);}}const ok=Number(data.deleted??results.filter(x=>x.success).length)||0;const fail=Number(data.failed??failed.length)||0;btn.innerHTML='<i class="fas fa-check mr-1"></i>已处理 '+(ok+fail)+'/'+keys.length;showToast(`批量删除完成：成功 ${ok} 条，失败 ${fail} 条`,fail?'error':'success');if(failed.length){console.warn('[Database批量删除失败明细]',failed);const preview=failed.slice(0,8).join('\n');alert(`批量删除已处理全部 ${keys.length} 条。
@@ -2998,9 +3274,9 @@
 失败原因：
 ${preview}${failed.length>8?`
 ……另有 ${failed.length-8} 条，请查看浏览器 Console`:''}`);}}catch(err){showToast('批量删除失败：'+(err.message||'请求异常'),'error');}finally{btn.innerHTML=old;await loadAccounts();updateActionState();}}
-  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={accountSerial:'账号序号',ownership:'公/私',status:'状态',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
+  async function downloadTemplateByLayout(e){e.preventDefault();if(typeof XLSX==='undefined'){location.href='/api/accounts/import-template';return;}try{const res=await fetch('/api/accounts/import-template',{credentials:'same-origin'});if(!res.ok)throw new Error('模板读取失败');const wb=XLSX.read(await res.arrayBuffer(),{type:'array'}),name=wb.SheetNames[0],ws=wb.Sheets[name],rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});const defs={accountSerial:'账号序号',ownership:'公/私',status:'状态',account:'账号',realName:'实名人',accountType:'账号类型',tapnow:'Tapnow密码',jimeng:'即梦密码',wechat:'微信密码',qq:'QQ密码'};toolCategories.forEach(c=>{defs['tool:'+c.id]=c.name+'密码';});const headers=layout.order.filter(id=>defs[id]).map(id=>defs[id]);const src=(rows[0]||[]).map(x=>String(x).replace(/\s+/g,''));const reordered=[headers,...rows.slice(1).map(row=>headers.map(h=>{const i=src.indexOf(String(h).replace(/\s+/g,''));return i>=0?(row[i]??''):'';}))];wb.Sheets[name]=XLSX.utils.aoa_to_sheet(reordered);XLSX.writeFile(wb,'SubsTracker_账号数据库批量导入模板_当前表头.xlsx',{compression:true});showToast('已按当前 Database 表头顺序下载模板','success');}catch(err){console.warn(err);location.href='/api/accounts/import-template';}}
 
-  document.addEventListener('click',e=>{const choiceBtn=e.target.closest('#dbChoiceMenu button[data-choice-value]');if(choiceBtn){const menu=document.getElementById('dbChoiceMenu');stageValue(menu?.dataset.accountKey||'',menu?.dataset.col||'',choiceBtn.dataset.choiceValue);closeChoiceMenu();return;}if(!e.target.closest('#dbChoiceMenu'))closeChoiceMenu();const choiceTd=e.target.closest('#accountsBody td[data-editable="1"]');if(choiceTd&&CHOICE_COLS[choiceTd.dataset.col]&&!isReadOnly()){openChoiceMenu(choiceTd);}const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const filterChoice=e.target.closest('#dbTableSortMenu button[data-filter-action]');if(filterChoice){return handleAccountFilterAction(filterChoice.dataset.filterAction);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);updateActionState();}});
+  document.addEventListener('click',e=>{const choiceBtn=e.target.closest('#dbChoiceMenu button[data-choice-value]');if(choiceBtn){const menu=document.getElementById('dbChoiceMenu');stageValue(menu?.dataset.accountKey||'',menu?.dataset.col||'',choiceBtn.dataset.choiceValue);closeChoiceMenu();return;}if(!e.target.closest('#dbChoiceMenu'))closeChoiceMenu();const choiceTd=e.target.closest('#accountsBody td[data-editable="1"]');if(choiceTd&&CHOICE_COLS[choiceTd.dataset.col]&&!isReadOnly()){openChoiceMenu(choiceTd);}const sort=e.target.closest('#accountsTable .db-sort-btn');if(sort){e.preventDefault();e.stopPropagation();return openSortMenu(sort);}const filterChoice=e.target.closest('#dbTableSortMenu button[data-filter-action]');if(filterChoice){return handleAccountFilterAction(filterChoice.dataset.filterAction);}const choice=e.target.closest('#dbTableSortMenu button[data-dir]');if(choice&&activeSortCol){const col=activeSortCol,dir=choice.dataset.dir;closeSortMenu();return setSort(col,dir);}if(!e.target.closest('#dbTableSortMenu'))closeSortMenu();if(e.target.closest('#saveDatabaseTableTemplateBtn'))saveTemplate();if(e.target.closest('#deleteDatabaseTableTemplateBtn'))deleteTemplate();if(e.target.closest('#resetDatabaseTableLayoutBtn'))resetLayout();if(e.target.closest('#saveDatabaseTableEditsBtn'))saveAllEdits();if(e.target.closest('#cancelDatabaseTableEditsBtn'))cancelAllEdits();if(e.target.closest('#bulkDeleteAccountsBtn'))bulkDelete();if(e.target.closest('#clearAccountSelection')){selectedAccounts.clear();enhanceRows();}const cb=e.target.closest('.account-row-select');if(cb){if(Date.now()<dragSelectSuppressClickUntil){enhanceRows();return;}const key=decodeURIComponent(cb.dataset.account||'');if(cb.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);enhanceRows();}});
   document.addEventListener('change',e=>{if(e.target.id==='databaseTableTemplateSelect')applyTemplate(e.target.value);if(e.target.id==='selectAllAccountsPage'){(databaseCurrentItems||[]).forEach(item=>{if(e.target.checked)selectedAccounts.add(String(item.account));else selectedAccounts.delete(String(item.account));});enhanceRows();}});
   document.addEventListener('dblclick',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(th&&!e.target.closest('.db-sort-btn,.db-resize-grip')){const col=th.dataset.col;if(DEF[col]?.sortable){e.preventDefault();const next=layout.sort?.column===col&&layout.sort.direction==='asc'?'desc':'asc';setSort(col,next);return;}}const td=e.target.closest('#accountsBody td[data-editable="1"]');if(td){e.preventDefault();if(isReadOnly())return;if(td.dataset.col==='status'){closeChoiceMenu();const key=decodeKey(td.closest('tr[data-account-key]'));stageValue(key,'status',effectiveValue(key,'status')==='停用'?'生效':'停用');return;}if(CHOICE_COLS[td.dataset.col]){openChoiceMenu(td);return;}beginEdit(td);}});
   document.addEventListener('keydown',e=>{if(activeEditor){if(e.key==='Escape'){e.preventDefault();cancelEditor();}else if(e.key==='Enter'){e.preventDefault();commitEditor();}}});
@@ -3014,8 +3290,72 @@ ${preview}${failed.length>8?`
   document.addEventListener('drop',e=>{const th=e.target.closest('#accountsTable thead th[data-col]');if(!dragCol||!th||!DATA_IDS.includes(th.dataset.col))return;e.preventDefault();const target=th.dataset.col;if(target!==dragCol){const dataOrder=layout.order.filter(x=>DATA_IDS.includes(x)&&x!==dragCol);let idx=dataOrder.indexOf(target);const rect=th.getBoundingClientRect();if(e.clientX>rect.left+rect.width/2)idx+=1;dataOrder.splice(Math.max(0,idx),0,dragCol);layout.order=['select',...dataOrder,'actions'];saveLayout();applyLayout();ensureHeaders();}dragCol='';});
   document.addEventListener('dragend',()=>{document.querySelectorAll('#accountsTable th.db-dragging').forEach(x=>x.classList.remove('db-dragging'));dragCol='';});
   document.getElementById('downloadAccountTemplateBtn')?.addEventListener('click',downloadTemplateByLayout);
+  // v03.06.08 需求1：分類清單變化時同步表頭欄（新增/改名/刪除/排序），保留欄序/欄寬/排序。
+  window.__setAccountToolColumns=function(categories){
+    toolCategories=Array.isArray(categories)?categories:[];
+    rebuildCols();
+    const head=document.querySelector('#accountsTable thead tr');
+    if(head){
+      const wanted=new Map(toolCategories.map(c=>['tool:'+c.id,c]));
+      [...head.querySelectorAll('th[data-col^="tool:"]')].forEach(th=>{
+        if(!wanted.has(th.dataset.col))th.remove();
+      });
+      const updatedTh=head.querySelector('th[data-col="updatedAt"]');
+      toolCategories.forEach(category=>{
+        const col='tool:'+category.id;
+        let th=head.querySelector('th[data-col="'+CSS.escape(col)+'"]');
+        if(!th){
+          th=document.createElement('th');
+          th.dataset.col=col;
+          th.draggable=true;
+          th.className='px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider';
+          th.textContent=category.name+' 密码';
+          head.insertBefore(th,updatedTh);
+        }else{
+          const label=th.querySelector('.db-header-label');
+          if(label)label.textContent=category.name+' 密码';
+        }
+      });
+    }
+    layout=normalizeLayout(layout);
+    saveLayout();
+    enhance();
+  };
+  // v03.06.08 需求2：長按左鍵拖動勾選。以第一個勾選框切換後狀態為準，
+  // 拖過的列全部設為該狀態；Admin 只讀禁用；單擊/全選/單格選取不受影響
+  // （單格選取只作用於可編輯 td，選擇欄不在其內）。
+  let dragSelect=null, dragSelectSuppressClickUntil=0;
+  function applyDragSelect(key){
+    if(!dragSelect||!key)return;
+    if(dragSelect.checked)selectedAccounts.add(key);else selectedAccounts.delete(key);
+    enhanceRows();
+  }
+  document.addEventListener('mousedown',e=>{
+    if(e.button!==0||isReadOnly())return;
+    const cb=e.target.closest('#accountsBody .account-row-select');
+    if(!cb||cb.disabled)return;
+    const key=decodeURIComponent(cb.dataset.account||'');
+    if(!key)return;
+    dragSelect={checked:!selectedAccounts.has(key)};
+    document.body.style.userSelect='none';
+    applyDragSelect(key);
+  });
+  document.addEventListener('mouseover',e=>{
+    if(!dragSelect||!(e.buttons&1))return;
+    const td=e.target.closest('#accountsBody td[data-col="select"]');
+    const cb=td?td.querySelector('.account-row-select'):e.target.closest('#accountsBody .account-row-select');
+    if(!cb||cb.disabled)return;
+    applyDragSelect(decodeURIComponent(cb.dataset.account||''));
+  });
+  document.addEventListener('mouseup',()=>{
+    if(!dragSelect)return;
+    dragSelect=null;
+    document.body.style.userSelect='';
+    // mousedown 已套用切換，抑制隨後的 click 避免二次翻轉（鍵盤操作無 mousedown，不受影響）
+    dragSelectSuppressClickUntil=Date.now()+350;
+  });
   const observer=new MutationObserver(()=>setTimeout(enhance,0));observer.observe(document.getElementById('accountsBody'),{childList:true});
-  state.sortKey=layout.sort.direction==='none'?'updatedAt':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'desc':layout.sort.direction;
+  state.sortKey=layout.sort.direction==='none'?'accountSerial':layout.sort.column;state.sortDir=layout.sort.direction==='none'?'asc':layout.sort.direction;
   let accountsTableInitialized=false;
   window.__refreshAccountHeaderMarkers=ensureHeaders;
   window.__refreshAccountWriteUi=function(){closeChoiceMenu();updateActionState();enhanceRows();};

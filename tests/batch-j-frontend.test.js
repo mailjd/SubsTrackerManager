@@ -17,10 +17,10 @@ const db = readView('databasePage.html', databasePageHtml);
 const admin = readView('adminPage.html', adminPageHtml);
 
 describe('Batch J 版本', () => {
-  it('VERSION 3.6.7、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.7');
+  it('VERSION 3.6.8、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.8');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.7"');
+    expect(admin).toContain('content="3.6.8"');
   });
 });
 
@@ -62,13 +62,15 @@ describe('Batch J 需求5 基礎資料庫模板/導出/導入', () => {
 describe('Batch J 需求6 SuperAdmin 導出全部數據', () => {
   it('導出按鈕預設隱藏、Admin 隱藏清單包含、二次確認寫明明文密碼', () => {
     expect(db).toContain('id="exportAccountsBtn"');
-    expect(db).toContain("['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn']");
+    expect(db).toContain("['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn', 'managePasswordCategoriesBtn']");
     expect(db).toContain('導出 Excel 包含全部帳號的明文密碼');
     expect(db).toContain('再次確認：即將下載含明文密碼的完整帳號庫 Excel');
     expect(db).toContain("api('/api/accounts/export')");
   });
   it('導出欄位含全部帳號欄且表頭可再導入（別名對齊）', () => {
-    expect(db).toContain("const headers = ['账号序号', '账号', '实名人', '账号类型', 'Tapnow密码', '即梦密码', '微信密码', 'QQ密码', '旧版密码', '公/私', '状态', '创建时间', '最後修改時間']");
+    expect(db).toContain("const headers = ['账号序号', '账号', '实名人', '账号类型', 'Tapnow密码', '即梦密码', '微信密码', 'QQ密码']");
+    expect(db).toContain(".concat(exportCategories.map((c) => c.name + '密码'))");
+    expect(db).toContain(".concat(['旧版密码', '公/私', '状态', '创建时间', '最後修改時間'])");
     expect(db).toContain("legacyPassword: ['密码', '旧版密码', 'password']");
   });
 });

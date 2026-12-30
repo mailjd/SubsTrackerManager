@@ -20,7 +20,16 @@ import { SECRET_FIELDS } from './config.js';
 import { VERSION } from './extras.js';
 import { decryptCredential, encryptCredential } from '../../core/credentials.js';
 import { syncCurrentSubscriptions } from '../../data/subscription-history.repo.js';
-import { listAllRaw as listAllAccountsRaw, restoreAccounts, syncFromSubscription } from '../../data/accounts.repo.js';
+import {
+  listAllRaw as listAllAccountsRaw,
+  restoreAccounts,
+  syncFromSubscription,
+  listCredentialCategories,
+  ensureCredentialCategoryByName,
+  restoreCredentialCategories,
+  isToolCredentialType,
+  toolCredentialType
+} from '../../data/accounts.repo.js';
 import {
   ensureLedgerBackfill,
   listAllLedgerForBackup,
@@ -122,6 +131,10 @@ export async function handleExportBackup(request, env) {
     }));
 
     const rawAccounts = await listAllAccountsRaw(env);
+    // v03.06.08 需求1：工具密碼分類結構隨備份導出（名稱/id/排序，非密文）；
+    // 明文只在 includeSecrets 時以 toolPasswords{分類名:明文} 放入帳號。
+    const accountPasswordCategories = await listCredentialCategories(env);
+    const categoryNameByType = new Map(accountPasswordCategories.map((c) => [toolCredentialType(c.id), c.name]));
     const cleanAccounts = await Promise.all(rawAccounts.map(async (item) => {
       const { credentialsEncrypted, legacyPasswordEncrypted, passwordEncrypted: _legacyAlias, ...rest } = item || {};
       if (includeSecrets && credentialsEncrypted && typeof credentialsEncrypted === 'object') {
@@ -135,6 +148,12 @@ export async function handleExportBackup(request, env) {
         const legacyEncrypted = credentialsEncrypted.legacy || legacyPasswordEncrypted || '';
         if (legacyEncrypted) {
           rest.legacyPassword = await decryptCredential(legacyEncrypted, config.CREDENTIALS_ENCRYPTION_KEY);
+        }
+        rest.toolPasswords = {};
+        for (const [type, encrypted] of Object.entries(credentialsEncrypted)) {
+          if (!isToolCredentialType(type) || !encrypted) continue;
+          rest.toolPasswords[categoryNameByType.get(type) || type] =
+            await decryptCredential(encrypted, config.CREDENTIALS_ENCRYPTION_KEY);
         }
       }
       return rest;
@@ -156,6 +175,7 @@ export async function handleExportBackup(request, env) {
       menuOptions,
       subscriptions: cleanSubs,
       accounts: cleanAccounts,
+      accountPasswordCategories,
       reminderRules,
       subscriptionLedger
     };
@@ -331,6 +351,13 @@ export async function handleImportBackup(request, env) {
     }
 
     const incomingAccounts = [];
+    // v03.06.08：先還原工具密碼分類註冊表（保留 id），toolPasswords 依分類名對應加密；
+    // 舊備份無 accountPasswordCategories 時不動既有分類，toolPasswords 依名自動建。
+    const backupPasswordCategories = Array.isArray(backup.accountPasswordCategories)
+      ? backup.accountPasswordCategories : null;
+    if (backupPasswordCategories) {
+      await restoreCredentialCategories(env, backupPasswordCategories, { replace: false });
+    }
     const existingAccountMap = new Map();
     if (!includeSecrets && mode === 'merge' && Array.isArray(backup.accounts)) {
       const existingAccounts = await listAllAccountsRaw(env);
@@ -356,6 +383,16 @@ export async function handleImportBackup(request, env) {
             ? rawAccount.legacyPassword
             : (typeof rawAccount.password === 'string' ? rawAccount.password : '');
           if (legacyPlain) legacyPasswordEncrypted = await encryptCredential(legacyPlain, currentConfig.CREDENTIALS_ENCRYPTION_KEY);
+          const toolPasswords = rawAccount.toolPasswords && typeof rawAccount.toolPasswords === 'object'
+            ? rawAccount.toolPasswords : {};
+          for (const [name, plain] of Object.entries(toolPasswords)) {
+            if (typeof plain !== 'string' || !plain.length) continue;
+            const ensured = await ensureCredentialCategoryByName(env, name);
+            if (ensured.success) {
+              credentialsEncrypted[toolCredentialType(ensured.category.id)] =
+                await encryptCredential(plain, currentConfig.CREDENTIALS_ENCRYPTION_KEY);
+            }
+          }
         } else if (mode === 'merge') {
           const existing = existingAccountMap.get(account);
           if (existing?.credentialsEncrypted) Object.assign(credentialsEncrypted, existing.credentialsEncrypted);
@@ -417,7 +454,10 @@ export async function handleImportBackup(request, env) {
 
     let importedAccounts = 0;
     if (incomingAccounts.length > 0) {
-      const accountResult = await restoreAccounts(env, incomingAccounts, { replace: mode === 'replace' });
+      const accountResult = await restoreAccounts(env, incomingAccounts, {
+        replace: mode === 'replace',
+        ...(backupPasswordCategories ? { passwordCategories: backupPasswordCategories } : {})
+      });
       importedAccounts = accountResult.imported || 0;
     } else {
       // 兼容 v1/v2 备份：没有独立 accounts 数组时，从订阅记录重建账号库。

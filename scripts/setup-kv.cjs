@@ -118,6 +118,9 @@ function reconcileAppliedMigrations() {
     // Batch I：新 Worker runtime 可能已补 status 欄，補登避免 0009 duplicate column。
     ['0009_account_status_ownership_contains.sql',
       "EXISTS (SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'status')"],
+    // v03.06.08：新 Worker runtime 可能已建工具密碼分類表，補登避免重複套用 0010。
+    ['0010_account_credential_categories.sql',
+      "EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_credential_categories')"],
   ];
   const sql = checks.map(([name, cond]) =>
     `INSERT INTO d1_migrations (name, applied_at) SELECT '${name}', datetime('now') ` +

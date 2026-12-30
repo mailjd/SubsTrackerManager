@@ -106,6 +106,7 @@ export async function writeLog(env, entry) {
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
  * @param {{
  *   subId?: string,
+ *   subIds?: string[],
  *   channel?: string,
  *   status?: 'success'|'failed',
  *   since?: string|Date|number,
@@ -144,6 +145,8 @@ export async function query(env, filter = {}) {
     try {
       const obj = JSON.parse(raw);
       if (filter.subId && obj.subId !== filter.subId) continue;
+      // v03.06.08 需求9：同名訂閱多個 id 一併命中（下拉以名稱去重）。
+      if (Array.isArray(filter.subIds) && filter.subIds.length && !filter.subIds.includes(obj.subId)) continue;
       if (filter.channel && obj.channel !== filter.channel) continue;
       if (filter.status && obj.status !== filter.status) continue;
       const tsMs = new Date(obj.timestamp).getTime();
@@ -210,4 +213,80 @@ export async function resetAll(env) {
     if (res.list_complete && names.length < 1000) break;
   }
   return { deleted };
+}
+
+/**
+ * v03.06.08 需求8：通知統計按工具（訂閱名稱）/渠道自動分類。
+ * 純函數：logs 為已篩選記錄，nameById 把 subId 映射為訂閱名稱
+ * （同名多訂閱合併為同一工具；無名稱時以 subId 顯示）。
+ * 每組回 total/success/failed/latestAt/latestSuccessAt，依 total 降序。
+ */
+export function groupNotifyLogStats(logs, nameById = {}) {
+  const byTool = new Map();
+  const byChannel = new Map();
+  const bump = (map, key, log) => {
+    if (!map.has(key)) {
+      map.set(key, { name: key, total: 0, success: 0, failed: 0, latestAt: '', latestSuccessAt: '' });
+    }
+    const group = map.get(key);
+    group.total += 1;
+    if (log.status === 'success') {
+      group.success += 1;
+      if (String(log.timestamp || '') > group.latestSuccessAt) group.latestSuccessAt = String(log.timestamp || '');
+    } else if (log.status === 'failed') {
+      group.failed += 1;
+    }
+    if (String(log.timestamp || '') > group.latestAt) group.latestAt = String(log.timestamp || '');
+  };
+  for (const log of Array.isArray(logs) ? logs : []) {
+    const toolName = String(nameById[log.subId] || log.subId || '未知訂閱');
+    bump(byTool, toolName, log);
+    bump(byChannel, String(log.channel || '未知渠道'), log);
+  }
+  const sortGroups = (map) => [...map.values()]
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  const list = Array.isArray(logs) ? logs : [];
+  return {
+    total: list.length,
+    success: list.filter((l) => l.status === 'success').length,
+    failed: list.filter((l) => l.status === 'failed').length,
+    latestAt: list.reduce((max, l) => (String(l.timestamp || '') > max ? String(l.timestamp || '') : max), ''),
+    byTool: sortGroups(byTool),
+    byChannel: sortGroups(byChannel)
+  };
+}
+
+/**
+ * 統計查詢：與 query 同篩選語意但不受 limit 截斷（掃描上限與 query 一致 5000 key），
+ * 回傳 groupNotifyLogStats 結果。nameById 由呼叫端提供訂閱 id→名稱。
+ */
+export async function queryStats(env, filter = {}, nameById = {}) {
+  const logs = await query(env, { ...filter, limit: 500 });
+  // query 上限 500；統計需要全量時逐頁擴大不現實，改為直接掃描：
+  if (logs.length < 500) return groupNotifyLogStats(logs, nameById);
+  const all = [];
+  let cursor;
+  const keys = [];
+  do {
+    const res = await env.SUBSCRIPTIONS_KV.list({ prefix: PREFIX, cursor, limit: 1000 });
+    for (const k of res.keys) keys.push(k.name);
+    cursor = res.list_complete ? undefined : res.cursor;
+  } while (cursor && keys.length < 5000);
+  const sinceTs = filter.since ? new Date(filter.since).getTime() : 0;
+  const untilTs = filter.until ? new Date(filter.until).getTime() : Number.POSITIVE_INFINITY;
+  for (const key of keys) {
+    const raw = await env.SUBSCRIPTIONS_KV.get(key);
+    if (!raw) continue;
+    try {
+      const obj = JSON.parse(raw);
+      if (filter.subId && obj.subId !== filter.subId) continue;
+      if (Array.isArray(filter.subIds) && filter.subIds.length && !filter.subIds.includes(obj.subId)) continue;
+      if (filter.channel && obj.channel !== filter.channel) continue;
+      if (filter.status && obj.status !== filter.status) continue;
+      const tsMs = new Date(obj.timestamp).getTime();
+      if (tsMs < sinceTs || tsMs > untilTs) continue;
+      all.push({ key, ...obj });
+    } catch { /* skip */ }
+  }
+  return groupNotifyLogStats(all, nameById);
 }

@@ -38,6 +38,35 @@
     background-color: #4b5563 !important;
   }
   html.dark nav { background-color: var(--dark-bg-secondary) !important; border-bottom: 1px solid var(--dark-border); }
+  /* === v03.06.08 需求11：頂欄置頂（訂閱管理系統+時間+導航），全站 sticky，
+     滑動不滑走；z-index 高於表格 sticky 表頭(5)/分頁列(40)，低於 modal(50+) 與表頭選單(9999)。
+     移動端 mobile-menu 在 nav 內展開，同樣置頂，不遮內容（sticky 佔版面流）。 === */
+  body > nav { position: sticky !important; top: 0; z-index: 60; }
+  /* === v03.06.08 需求12：表格底部列（分頁列）鎖定瀏覽器底部。
+     內容長於視窗時吸附 bottom:0；內容少於一屏時停在表格下方自然位置（不懸浮）。
+     背景不透明避免下方內容透出；深色同卡片色。 === */
+  .sticky-pagination {
+    position: sticky; bottom: 0; z-index: 40;
+    background: #ffffff;
+    box-shadow: 0 -6px 16px rgba(15, 23, 42, .08);
+  }
+  /* 分頁列所在卡片若 overflow:hidden 會成為捲動容器使 sticky 失效，宿主改 visible。 */
+  .sticky-pagination-host { overflow: visible !important; }
+  html.dark .sticky-pagination {
+    background: var(--dark-bg-secondary) !important;
+    border-color: var(--dark-border) !important;
+    box-shadow: 0 -6px 16px rgba(0, 0, 0, .45);
+  }
+  /* === v03.06.08 需求6：全站表格統一選取/hover/編輯態（深淺色一致語意）。
+     選取行 .row-selected 與表格模式 excel-row-selected 同色（#eef2ff / 深色 #273449），
+     修原始模式 bg-indigo-50 深色爆白；hover 同色系；編輯/待保存沿用各表既有 class，
+     此處補齊通用 td 底色，避免 tr 底色被 td 白底蓋住。 === */
+  tbody tr.row-selected { background-color: #eef2ff !important; }
+  tbody tr.row-selected > td { background-color: #eef2ff !important; }
+  html.dark tbody tr.row-selected { background-color: #273449 !important; }
+  html.dark tbody tr.row-selected > td { background-color: #273449 !important; color: #f3f4f6; }
+  html.dark tbody tr:hover > td { background-color: #273449; }
+  html.dark tbody tr.row-selected:hover > td { background-color: #2b3952 !important; }
   /* === Batch G：置頂菜單不換行、欄寬隨文字、不足時橫向捲動 === */
   nav > div { max-width: none !important; }
   nav .h-16 { min-width: 0; }
@@ -446,7 +475,11 @@
      拖動欄邊緣調寬。欄序/欄寬/排序/篩選存 localStorage（每表獨立 key）。
      作用於已渲染 DOM 行（客戶端）；分頁表只作用於當前頁已載入行。
      fixedLeft/fixedRight 欄固定不拖不排不篩（如選擇/操作欄）；
-     noFilter 欄可拖可排但不提供多值篩選（如自由文字詳情欄）。 */
+     noFilter 欄可拖可排但不提供多值篩選（如自由文字詳情欄）。
+     v03.06.08 需求5 dataMode：opts.dataMode=true 時排序/篩選不在 DOM 當頁做，
+     改由 opts.onStateChange(state) 交回頁面對全數據套用後再分頁渲染；
+     篩選值清單由 opts.facetValues(col) 提供（全數據 distinct+計數）。
+     欄序/欄寬仍由本引擎處理。 */
   (function () {
     var registry = {};
     function loadState(key, cols) {
@@ -581,7 +614,7 @@
           [...tr.cells].forEach(function (c) { map[c.dataset.ucol] = c; });
           order.forEach(function (id) { if (map[id]) tr.appendChild(map[id]); });
         });
-        if (state.sort.col && state.sort.dir !== 'none') {
+        if (!opts.dataMode && state.sort.col && state.sort.dir !== 'none') {
           var dir = state.sort.dir === 'desc' ? -1 : 1;
           var sorted = rows.slice().sort(function (ra, rb) {
             var ca = [...ra.cells].find(function (c) { return c.dataset.ucol === state.sort.col; });
@@ -592,7 +625,7 @@
           sorted.forEach(function (tr) { tbody.appendChild(tr); });
           rows = sorted;
         }
-        rows.forEach(function (tr) {
+        if (!opts.dataMode) rows.forEach(function (tr) {
           var show = true;
           Object.entries(state.filters).forEach(function (entry) {
             var cell = [...tr.cells].find(function (c) { return c.dataset.ucol === entry[0]; });
@@ -619,11 +652,18 @@
         }
         if (observer && table.tBodies[0]) observer.observe(table.tBodies[0], { childList: true });
       }
+      function notifyStateChange() {
+        if (opts.dataMode && typeof opts.onStateChange === 'function') opts.onStateChange(state);
+      }
       function setSort(col, dir) {
         state.sort = dir === 'none' ? { col: null, dir: 'none' } : { col: col, dir: dir };
-        save(); apply();
+        save(); apply(); notifyStateChange();
       }
       function facetValues(col) {
+        if (opts.dataMode && typeof opts.facetValues === 'function') {
+          return (opts.facetValues(col) || []).slice()
+            .sort(function (a, b) { return ((a.value === '') - (b.value === '')) || compareValues(a.value, b.value); });
+        }
         tagCells();
         var counts = new Map();
         dataRows().forEach(function (tr) {
@@ -728,7 +768,7 @@
         var boxes = [...menu.querySelectorAll('input[data-uth-filter-value]')];
         if (action === 'all') { boxes.forEach(function (b) { b.checked = true; }); return; }
         if (action === 'none') { boxes.forEach(function (b) { b.checked = false; }); return; }
-        if (action === 'clear') { delete state.filters[col]; save(); closeMenu(); apply(); return; }
+        if (action === 'clear') { delete state.filters[col]; save(); closeMenu(); apply(); notifyStateChange(); return; }
         if (action === 'apply') {
           var selectedValues = boxes.filter(function (b) { return b.checked; }).map(function (b) { return String(b.value); });
           var allValues = facetValues(col).map(function (f) { return f.value; });
@@ -737,7 +777,7 @@
           } else {
             state.filters[col] = selectedValues;
           }
-          save(); closeMenu(); apply();
+          save(); closeMenu(); apply(); notifyStateChange();
         }
       }
 
@@ -818,7 +858,7 @@
 
       var api = {
         apply: apply,
-        clearFilters: function () { state.filters = {}; save(); apply(); },
+        clearFilters: function () { state.filters = {}; save(); apply(); notifyStateChange(); },
         getState: function () { return state; }
       };
       registry[key] = api;
@@ -830,6 +870,9 @@
     };
     window.resetUnifiedTableFilters = function (key) {
       if (registry[key]) registry[key].clearFilters();
+    };
+    window.getUnifiedTableState = function (key) {
+      return registry[key] ? registry[key].getState() : null;
     };
   })();
 </script>

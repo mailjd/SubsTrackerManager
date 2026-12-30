@@ -17,10 +17,10 @@ const db = readView('databasePage.html', databasePageHtml);
 const admin = readView('adminPage.html', adminPageHtml);
 
 describe('Batch I 版本', () => {
-  it('VERSION 3.6.7、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.7');
+  it('VERSION 3.6.8、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.8');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.7"');
+    expect(admin).toContain('content="3.6.8"');
   });
 });
 
@@ -48,7 +48,7 @@ describe('Batch I 需求7/8 公/私與狀態選單', () => {
 describe('Batch I 需求9 Admin 只讀前端', () => {
   it('寫入口隱藏、儲存格不可編輯、操作欄只讀、表格段停用保存/批量刪除', () => {
     expect(db).toContain('window.__accountDbReadOnly = !superAdminState.unlocked;');
-    expect(db).toContain("['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn']");
+    expect(db).toContain("['addAccountBtn', 'openAccountImportBtn', 'downloadAccountTemplateBtn', 'exportAccountsBtn', 'managePasswordCategoriesBtn']");
     expect(db).toContain("const editableAttr = writable ? ' data-editable=\"1\"' : '';");
     expect(db).toContain('只读</span>');
     expect(db).toContain('function isReadOnly(){return window.__accountDbReadOnly!==false;}');

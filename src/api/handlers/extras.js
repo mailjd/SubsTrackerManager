@@ -20,6 +20,7 @@
 import * as remindersRepo from '../../data/reminders.repo.js';
 import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
+import * as subscriptionsRepo from '../../data/subscriptions.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
 import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions } from '../../data/menu-options.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
@@ -428,8 +429,28 @@ async function handleNotifyLogsList(request, env) {
     until: url.searchParams.get('until') || undefined,
     limit: Number(url.searchParams.get('limit') || 100)
   };
+  // v03.06.08 需求8/9：下拉以訂閱名稱去重，subName 命中該名全部訂閱；
+  // 統計按工具（訂閱名稱）/渠道分類，不受列表 limit 截斷。
+  const subName = String(url.searchParams.get('subName') || '').trim();
+  let nameById = {};
+  try {
+    const subscriptions = await subscriptionsRepo.listAll(env);
+    for (const sub of subscriptions || []) {
+      if (sub && sub.id) nameById[String(sub.id)] = String(sub.name || sub.id);
+    }
+    if (subName) {
+      filter.subIds = (subscriptions || [])
+        .filter((sub) => String(sub?.name || '').trim() === subName)
+        .map((sub) => String(sub.id));
+      if (!filter.subIds.length) filter.subIds = ['__no_such_subscription__'];
+    }
+  } catch (error) {
+    console.warn('[notify-logs] 讀取訂閱名稱映射跳過:', error?.message || error);
+    nameById = {};
+  }
   const logs = await notifyLogsRepo.query(env, filter);
-  return json({ success: true, logs });
+  const stats = await notifyLogsRepo.queryStats(env, filter, nameById);
+  return json({ success: true, logs, stats });
 }
 
 /**

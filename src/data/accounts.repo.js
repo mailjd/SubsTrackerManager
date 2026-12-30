@@ -17,6 +17,21 @@ import { ensureD1Schema } from './d1-schema.js';
 
 export const ACCOUNT_CREDENTIAL_TYPES = ['tapnow', 'jimeng', 'wechat', 'qq'];
 const ALL_CREDENTIAL_TYPES = [...ACCOUNT_CREDENTIAL_TYPES, 'legacy'];
+
+// v03.06.08 需求1：工具密碼分類。分類註冊於 account_credential_categories，
+// 密碼值沿用 account_credentials，credential_type='tool:<分類id>'，
+// 與固定欄同為 AES-GCM 密文；改名只改註冊表名稱，不動任何密文。
+export const TOOL_CREDENTIAL_PREFIX = 'tool:';
+export function isToolCredentialType(type) {
+  return /^tool:[A-Za-z0-9][A-Za-z0-9_-]*$/.test(String(type || ''));
+}
+export function toolCredentialType(categoryId) {
+  return TOOL_CREDENTIAL_PREFIX + String(categoryId || '');
+}
+/** 固定欄顯示名保留字：分類名不可與既有密碼欄重名，避免表單/導出混淆。 */
+export const RESERVED_CREDENTIAL_CATEGORY_NAMES = [
+  'tapnow', 'jimeng', 'wechat', 'qq', 'legacy', '即梦', '即夢', '微信', '旧版', '舊版', '旧版密码', '舊版密碼'
+];
 export const DUPLICATE_SERIAL_EXCEPTIONS = ['配音供应商'];
 
 let accountsSeedReady = false;
@@ -147,17 +162,21 @@ function emptyCredentialMap() {
 }
 
 function credentialStatusFromMap(map = {}) {
-  return {
+  const status = {
     tapnow: !!map.tapnow,
     jimeng: !!map.jimeng,
     wechat: !!map.wechat,
     qq: !!map.qq,
     legacy: !!map.legacy
   };
+  for (const [type, value] of Object.entries(map || {})) {
+    if (isToolCredentialType(type)) status[type] = !!value;
+  }
+  return status;
 }
 
 function anyCredential(status = {}) {
-  return !!(status.tapnow || status.jimeng || status.wechat || status.qq || status.legacy);
+  return Object.values(status || {}).some(Boolean);
 }
 
 function mapBaseRow(row) {
@@ -189,7 +208,7 @@ async function loadCredentialMap(env, account) {
     `).bind(value).all();
     for (const row of result.results || []) {
       const type = String(row.credential_type || '');
-      if (ALL_CREDENTIAL_TYPES.includes(type)) map[type] = String(row.password_encrypted || '');
+      if (ALL_CREDENTIAL_TYPES.includes(type) || isToolCredentialType(type)) map[type] = String(row.password_encrypted || '');
     }
   } catch (error) {
     console.error('[accounts] 读取账号凭据失败:', error);
@@ -312,7 +331,8 @@ export async function listOptions(env) {
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='jimeng' AND c.password_encrypted<>'') AS has_jimeng,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='wechat' AND c.password_encrypted<>'') AS has_wechat,
         EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='qq' AND c.password_encrypted<>'') AS has_qq,
-        (a.password_encrypted<>'' OR EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='legacy' AND c.password_encrypted<>'')) AS has_legacy
+        (a.password_encrypted<>'' OR EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type='legacy' AND c.password_encrypted<>'')) AS has_legacy,
+        EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account AND c.credential_type LIKE 'tool:%' AND c.password_encrypted<>'') AS has_tool
       FROM accounts a
       ORDER BY a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC
       LIMIT 5000
@@ -333,7 +353,7 @@ export async function listOptions(env) {
         ownership: normalizeOwnership(row.ownership, row.account_serial),
         status: normalizeAccountStatus(row.status),
         credentialStatus,
-        hasPassword: anyCredential(credentialStatus),
+        hasPassword: anyCredential(credentialStatus) || Number(row.has_tool || 0) === 1,
         updatedAt: row.updated_at ? String(row.updated_at) : ''
       };
     });
@@ -428,7 +448,7 @@ function normalizeAccountFilters(filters, excludeField = '') {
   }
   let totalValues = 0;
   for (const [field, rawValues] of Object.entries(filters)) {
-    if (!ACCOUNT_FILTER_FIELDS.includes(field)) {
+    if (!ACCOUNT_FILTER_FIELDS.includes(field) && !isToolCredentialType(field)) {
       throw accountFilterError(`不支援的篩選欄位：${field}`);
     }
     if (field === excludeField) continue;
@@ -448,7 +468,7 @@ function normalizeAccountFilters(filters, excludeField = '') {
         throw accountFilterError(`篩選欄位 ${field} 的值必須是字串`);
       }
       const value = raw.trim();
-      if (ACCOUNT_CREDENTIAL_TYPES.includes(field) && !ACCOUNT_CREDENTIAL_FILTER_VALUES.includes(value)) {
+      if ((ACCOUNT_CREDENTIAL_TYPES.includes(field) || isToolCredentialType(field)) && !ACCOUNT_CREDENTIAL_FILTER_VALUES.includes(value)) {
         throw accountFilterError(`篩選欄位 ${field} 的值只能是「已設置」或「未設置」`);
       }
       if (field === 'updatedAt' && value !== '' && !isValidFilterDate(value)) {
@@ -481,7 +501,7 @@ function buildAccountWhere(options = {}, excludeField = '') {
   }
   const filters = normalizeAccountFilters(options.filters, excludeField);
   for (const [field, values] of filters) {
-    if (ACCOUNT_CREDENTIAL_TYPES.includes(field)) {
+    if (ACCOUNT_CREDENTIAL_TYPES.includes(field) || isToolCredentialType(field)) {
       // 同時選「已設置」+「未設置」等於不限制該欄。
       if (values.length === 1) {
         conditions.push(credentialExistsSql(values[0] === '未設置'));
@@ -523,10 +543,10 @@ function buildAccountWhere(options = {}, excludeField = '') {
  */
 export async function listAccountFacets(env, field, options = {}) {
   const facetField = String(field || '').trim();
-  if (!ACCOUNT_FILTER_FIELDS.includes(facetField)) {
+  if (!ACCOUNT_FILTER_FIELDS.includes(facetField) && !isToolCredentialType(facetField)) {
     throw accountFilterError(`不支援的篩選欄位：${facetField || '(空)'}`);
   }
-  const isCredential = ACCOUNT_CREDENTIAL_TYPES.includes(facetField);
+  const isCredential = ACCOUNT_CREDENTIAL_TYPES.includes(facetField) || isToolCredentialType(facetField);
   if (!hasAccountsDb(env)) {
     return {
       field: facetField,
@@ -588,6 +608,39 @@ export async function listAccountFacets(env, field, options = {}) {
   };
 }
 
+/**
+ * v03.06.08 需求3：帳號序號自然排序。
+ * 分組：公司NN號(0) → 个人NN號(1) → 其他未分類序號(2，依序號文字) → 配音供应商(3，最後，
+ * 因其為多帳號共用序號、非個人編號)。組內依編號數值（公司02號 < 公司10號），
+ * 再依序號/帳號文字。desc 為 asc 的完整反序。
+ */
+export function accountSerialSortGroup(serial) {
+  const value = normalizeSerial(serial);
+  if (/^公司\d+號$/.test(value)) return 0;
+  if (/^个人\d+號$/.test(value)) return 1;
+  if (value === '配音供应商') return 3;
+  return 2;
+}
+export function compareAccountSerialNatural(a, b) {
+  const sa = normalizeSerial(a); const sb = normalizeSerial(b);
+  const ga = accountSerialSortGroup(sa); const gb = accountSerialSortGroup(sb);
+  if (ga !== gb) return ga - gb;
+  if (ga === 0 || ga === 1) {
+    const na = Number(sa.slice(2, -1)); const nb = Number(sb.slice(2, -1));
+    if (na !== nb) return na - nb;
+  }
+  return sa.localeCompare(sb, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+}
+function naturalSerialOrderSql(dir) {
+  const digits = (prefix) =>
+    `a.account_serial GLOB '${prefix}*號' AND substr(a.account_serial, 3, length(a.account_serial) - 3) <> '' ` +
+    `AND substr(a.account_serial, 3, length(a.account_serial) - 3) NOT GLOB '*[^0-9]*'`;
+  const group = `CASE WHEN ${digits('公司')} THEN 0 WHEN ${digits('个人')} THEN 1 ` +
+    `WHEN a.account_serial = '配音供应商' THEN 3 ELSE 2 END`;
+  const num = `CAST(substr(a.account_serial, 3, length(a.account_serial) - 3) AS INTEGER)`;
+  return `${group} ${dir}, ${num} ${dir}, a.account_serial COLLATE NOCASE ${dir}, a.account COLLATE NOCASE ${dir}`;
+}
+
 /** 分页查询账号库。options.filters 見上方 Batch D 篩選說明。 */
 export async function listPaged(env, options = {}) {
   if (!hasAccountsDb(env)) return { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 };
@@ -607,12 +660,27 @@ export async function listPaged(env, options = {}) {
     qq: 'has_qq',
     updatedAt: 'a.updated_at'
   };
-  const sortKey = Object.prototype.hasOwnProperty.call(sortMap, options.sortKey) ? options.sortKey : 'updatedAt';
-  const sortDir = String(options.sortDir || '').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  // v03.06.08 需求3：預設帳號序號自然升序；工具密碼欄（tool:<id>）可依已設置排序。
+  const isToolSort = isToolCredentialType(options.sortKey);
+  const sortKey = isToolSort || Object.prototype.hasOwnProperty.call(sortMap, options.sortKey)
+    ? options.sortKey : 'accountSerial';
+  const rawDir = String(options.sortDir || '').toLowerCase();
+  const sortDir = rawDir === 'asc' ? 'ASC' : rawDir === 'desc' ? 'DESC'
+    : (sortKey === 'accountSerial' ? 'ASC' : 'DESC');
   const numericSort = ['tapnow', 'jimeng', 'wechat', 'qq'].includes(sortKey);
-  const sortSql = sortKey === 'updatedAt' || numericSort
-    ? `${sortMap[sortKey]} ${sortDir}, a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC`
-    : `${sortMap[sortKey]} COLLATE NOCASE ${sortDir}, a.account_serial COLLATE NOCASE ASC, a.account COLLATE NOCASE ASC`;
+  const sortBinds = [];
+  let sortSql;
+  if (sortKey === 'accountSerial') {
+    sortSql = naturalSerialOrderSql(sortDir);
+  } else if (isToolSort) {
+    sortSql = `EXISTS(SELECT 1 FROM account_credentials c WHERE c.account=a.account ` +
+      `AND c.credential_type=? AND c.password_encrypted<>'') ${sortDir}, ${naturalSerialOrderSql('ASC')}`;
+    sortBinds.push(sortKey);
+  } else if (sortKey === 'updatedAt' || numericSort) {
+    sortSql = `${sortMap[sortKey]} ${sortDir}, ${naturalSerialOrderSql('ASC')}`;
+  } else {
+    sortSql = `${sortMap[sortKey]} COLLATE NOCASE ${sortDir}, ${naturalSerialOrderSql('ASC')}`;
+  }
   const { whereSql: where, binds } = buildAccountWhere(options);
   const countRow = await env.SUBSCRIPTIONS_DB
     .prepare(`SELECT COUNT(*) AS count FROM accounts a ${where}`)
@@ -634,9 +702,30 @@ export async function listPaged(env, options = {}) {
     ORDER BY ${sortSql}
     LIMIT ? OFFSET ?
   `;
-  const result = await env.SUBSCRIPTIONS_DB.prepare(sql).bind(...binds, pageSize, offset).all();
+  const result = await env.SUBSCRIPTIONS_DB.prepare(sql).bind(...binds, ...sortBinds, pageSize, offset).all();
+  const pageRows = result.results || [];
+  // 工具密碼分類狀態（只查本頁帳號）；舊 DB/未建表時降級為無分類，不影響列表。
+  const toolStatusByAccount = new Map();
+  if (pageRows.length) {
+    try {
+      const accounts = pageRows.map((row) => String(row.account || ''));
+      const toolResult = await env.SUBSCRIPTIONS_DB.prepare(
+        `SELECT account, credential_type FROM account_credentials
+         WHERE credential_type LIKE 'tool:%' AND password_encrypted <> ''
+           AND account IN (${accounts.map(() => '?').join(', ')})`
+      ).bind(...accounts).all();
+      for (const row of toolResult.results || []) {
+        const account = String(row.account || '');
+        if (!toolStatusByAccount.has(account)) toolStatusByAccount.set(account, {});
+        toolStatusByAccount.get(account)[String(row.credential_type || '')] = true;
+      }
+    } catch (error) {
+      console.warn('[accounts] 讀取工具密碼分類狀態跳過:', error?.message || error);
+    }
+  }
   return {
-    items: (result.results || []).map((row) => {
+    passwordCategories: await listCredentialCategories(env),
+    items: pageRows.map((row) => {
       const credentialStatus = {
         tapnow: Number(row.has_tapnow || 0) === 1,
         jimeng: Number(row.has_jimeng || 0) === 1,
@@ -644,6 +733,7 @@ export async function listPaged(env, options = {}) {
         qq: Number(row.has_qq || 0) === 1,
         legacy: Number(row.has_legacy || 0) === 1
       };
+      Object.assign(credentialStatus, toolStatusByAccount.get(String(row.account || '')) || {});
       return {
         accountSerial: String(row.account_serial || ''),
         account: String(row.account || ''),
@@ -695,8 +785,10 @@ export async function validatePair(env, serial, account, excludeAccount = '') {
 function mergeCredentials(existingMap, updates) {
   const next = { ...emptyCredentialMap(), ...(existingMap || {}) };
   if (updates && typeof updates === 'object') {
-    for (const type of ALL_CREDENTIAL_TYPES) {
-      if (Object.prototype.hasOwnProperty.call(updates, type)) next[type] = String(updates[type] || '');
+    for (const type of Object.keys(updates)) {
+      if (ALL_CREDENTIAL_TYPES.includes(type) || isToolCredentialType(type)) {
+        next[type] = String(updates[type] || '');
+      }
     }
   }
   return next;
@@ -704,7 +796,9 @@ function mergeCredentials(existingMap, updates) {
 
 function credentialStatements(db, account, credentialsEncrypted, createdAt, updatedAt) {
   const statements = [];
-  for (const type of ALL_CREDENTIAL_TYPES) {
+  const types = [...ALL_CREDENTIAL_TYPES,
+    ...Object.keys(credentialsEncrypted || {}).filter((type) => isToolCredentialType(type))];
+  for (const type of types) {
     const encrypted = String(credentialsEncrypted?.[type] || '');
     if (encrypted) {
       statements.push(db.prepare(`
@@ -1166,7 +1260,7 @@ export async function listAllRaw(env) {
       const account = String(row.account || '');
       if (!credMap.has(account)) credMap.set(account, emptyCredentialMap());
       const type = String(row.credential_type || '');
-      if (ALL_CREDENTIAL_TYPES.includes(type)) credMap.get(account)[type] = String(row.password_encrypted || '');
+      if (ALL_CREDENTIAL_TYPES.includes(type) || isToolCredentialType(type)) credMap.get(account)[type] = String(row.password_encrypted || '');
     }
     return (accountsResult.results || []).map((row) => {
       const base = mapBaseRow(row);
@@ -1191,6 +1285,11 @@ export async function restoreAccounts(env, accounts, options = {}) {
     if (options.replace) {
       await db.batch([db.prepare('DELETE FROM account_credentials'), db.prepare('DELETE FROM accounts')]);
     }
+    // v03.06.08：備份帶工具密碼分類時先還原註冊表（保留 id，密文列 tool:<id> 直接對應）；
+    // 舊備份無此欄位則不動既有分類。
+    if (Array.isArray(options.passwordCategories)) {
+      await restoreCredentialCategories(env, options.passwordCategories, { replace: !!options.replace });
+    }
     let imported = 0;
     for (const item of Array.isArray(accounts) ? accounts : []) {
       const serial = normalizeSerial(item?.accountSerial); const account = normalizeAccount(item?.account);
@@ -1213,5 +1312,209 @@ export async function restoreAccounts(env, accounts, options = {}) {
     return { success: true, imported };
   } catch (error) {
     return { success: false, imported: 0, message: error?.message || String(error) };
+  }
+}
+
+/* ── v03.06.08 需求1：工具密碼分類管理 ─────────────────────────────
+ * 分類只是註冊表（id/name/sort_order）；密碼值在 account_credentials
+ * 以 credential_type='tool:<id>' 保存。改名/排序不動密文；刪除時若仍有
+ * 非空密碼預設阻止（回 CATEGORY_IN_USE + passwordCount），呼叫端二次
+ * 確認後帶 force 才連同密碼值一併刪除，絕不靜默丟密碼。
+ * 所有讀取對舊 DB（未建表）降級為空清單，舊 Worker 完全不引用此表。
+ */
+
+function normalizeCategoryName(value) { return String(value || '').trim().replace(/\s+/g, ' '); }
+
+export function validateCredentialCategoryName(value) {
+  const name = normalizeCategoryName(value);
+  if (!name) return { ok: false, message: '工具密碼分類名稱不能為空' };
+  if (name.length > 40) return { ok: false, message: '工具密碼分類名稱最多 40 個字' };
+  if (RESERVED_CREDENTIAL_CATEGORY_NAMES.includes(name.toLowerCase())) {
+    return { ok: false, message: `「${name}」是既有固定密碼欄名稱，請換一個分類名稱` };
+  }
+  return { ok: true, name };
+}
+
+function mapCategoryRow(row) {
+  return {
+    id: String(row.id || ''),
+    name: String(row.name || ''),
+    sortOrder: Number(row.sort_order || 0),
+    createdAt: row.created_at ? String(row.created_at) : '',
+    updatedAt: row.updated_at ? String(row.updated_at) : ''
+  };
+}
+
+/** 分類清單（依 sort_order、名稱）；舊 DB 未建表時回空陣列。 */
+export async function listCredentialCategories(env) {
+  if (!hasAccountsDb(env)) return [];
+  try {
+    await ensureD1Schema(env);
+    const result = await env.SUBSCRIPTIONS_DB.prepare(
+      `SELECT id, name, sort_order, created_at, updated_at
+       FROM account_credential_categories
+       ORDER BY sort_order ASC, name COLLATE NOCASE ASC`
+    ).all();
+    return (result.results || []).map(mapCategoryRow).filter((c) => c.id && c.name);
+  } catch (error) {
+    console.warn('[accounts] 讀取工具密碼分類跳過:', error?.message || error);
+    return [];
+  }
+}
+
+async function findCategoryByName(env, name) {
+  const categories = await listCredentialCategories(env);
+  const key = normalizeCategoryName(name).toLowerCase();
+  return categories.find((c) => c.name.toLowerCase() === key) || null;
+}
+
+export async function createCredentialCategory(env, rawName) {
+  const check = validateCredentialCategoryName(rawName);
+  if (!check.ok) return { success: false, message: check.message };
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  if (await findCategoryByName(env, check.name)) {
+    return { success: false, message: `工具密碼分類「${check.name}」已存在` };
+  }
+  const categories = await listCredentialCategories(env);
+  const now = new Date().toISOString();
+  const id = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `cat-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+  const sortOrder = categories.reduce((max, c) => Math.max(max, c.sortOrder), -1) + 1;
+  try {
+    await env.SUBSCRIPTIONS_DB.prepare(
+      `INSERT INTO account_credential_categories (id, name, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).bind(id, check.name, sortOrder, now, now).run();
+  } catch (error) {
+    return { success: false, message: '新增工具密碼分類失敗: ' + (error?.message || String(error)) };
+  }
+  return { success: true, category: { id, name: check.name, sortOrder, createdAt: now, updatedAt: now } };
+}
+
+/** 導入/還原用：依名稱取既有分類，不存在則新增（保留字名稱直接回失敗）。 */
+export async function ensureCredentialCategoryByName(env, rawName) {
+  const existing = await findCategoryByName(env, rawName);
+  if (existing) return { success: true, category: existing, created: false };
+  const created = await createCredentialCategory(env, rawName);
+  return created.success ? { ...created, created: true } : created;
+}
+
+export async function renameCredentialCategory(env, id, rawName) {
+  const check = validateCredentialCategoryName(rawName);
+  if (!check.ok) return { success: false, message: check.message };
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  const categories = await listCredentialCategories(env);
+  const current = categories.find((c) => c.id === String(id || ''));
+  if (!current) return { success: false, message: '工具密碼分類不存在' };
+  const clash = categories.find((c) => c.id !== current.id && c.name.toLowerCase() === check.name.toLowerCase());
+  if (clash) return { success: false, message: `工具密碼分類「${check.name}」已存在` };
+  const now = new Date().toISOString();
+  await env.SUBSCRIPTIONS_DB.prepare(
+    'UPDATE account_credential_categories SET name=?, updated_at=? WHERE id=?'
+  ).bind(check.name, now, current.id).run();
+  return { success: true, category: { ...current, name: check.name, updatedAt: now } };
+}
+
+export async function countCredentialCategoryPasswords(env, id) {
+  if (!hasAccountsDb(env)) return 0;
+  try {
+    const row = await env.SUBSCRIPTIONS_DB.prepare(
+      `SELECT COUNT(*) AS count FROM account_credentials
+       WHERE credential_type = ? AND password_encrypted <> ''`
+    ).bind(toolCredentialType(id)).first();
+    return Number(row?.count || 0);
+  } catch { return 0; }
+}
+
+export async function deleteCredentialCategory(env, id, options = {}) {
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  const categories = await listCredentialCategories(env);
+  const current = categories.find((c) => c.id === String(id || ''));
+  if (!current) return { success: false, message: '工具密碼分類不存在' };
+  const passwordCount = await countCredentialCategoryPasswords(env, current.id);
+  if (passwordCount > 0 && options.force !== true) {
+    return {
+      success: false,
+      code: 'CATEGORY_IN_USE',
+      passwordCount,
+      message: `分類「${current.name}」仍有 ${passwordCount} 個帳號保存了密碼，刪除會一併刪除這些密碼。請再次確認。`
+    };
+  }
+  const db = env.SUBSCRIPTIONS_DB;
+  await db.batch([
+    db.prepare('DELETE FROM account_credentials WHERE credential_type=?').bind(toolCredentialType(current.id)),
+    db.prepare('DELETE FROM account_credential_categories WHERE id=?').bind(current.id)
+  ]);
+  return { success: true, deletedPasswords: passwordCount, category: current };
+}
+
+/** 依 ids 順序重排（未列出的分類保留在後面、維持原相對順序）。 */
+export async function reorderCredentialCategories(env, ids) {
+  if (!hasAccountsDb(env)) return { success: false, message: 'D1 数据库未绑定' };
+  await ensureD1Schema(env);
+  const categories = await listCredentialCategories(env);
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const ordered = [];
+  for (const rawId of Array.isArray(ids) ? ids : []) {
+    const category = byId.get(String(rawId || ''));
+    if (category && !ordered.includes(category)) ordered.push(category);
+  }
+  for (const category of categories) if (!ordered.includes(category)) ordered.push(category);
+  const now = new Date().toISOString();
+  const db = env.SUBSCRIPTIONS_DB;
+  await db.batch(ordered.map((category, index) => db.prepare(
+    'UPDATE account_credential_categories SET sort_order=?, updated_at=? WHERE id=?'
+  ).bind(index, now, category.id)));
+  return { success: true, categories: ordered.map((c, i) => ({ ...c, sortOrder: i })) };
+}
+
+/**
+ * 備份還原用：把分類清單寫回註冊表，盡量保留原 id（密碼值以 tool:<id> 對應，
+ * 保留 id 即無需改寫密文列）。replace=true 時先清空註冊表（快照還原語意）；
+ * 名稱與既有不同 id 衝突時跳過該項並回報 skipped，不覆蓋既有分類。
+ */
+export async function restoreCredentialCategories(env, categories, options = {}) {
+  if (!hasAccountsDb(env)) return { success: false, restored: 0, skipped: [] };
+  await ensureD1Schema(env);
+  const db = env.SUBSCRIPTIONS_DB;
+  const list = (Array.isArray(categories) ? categories : [])
+    .map((c) => ({
+      id: String(c?.id || '').trim(),
+      name: normalizeCategoryName(c?.name),
+      sortOrder: Number(c?.sortOrder ?? c?.sort_order ?? 0) || 0,
+      createdAt: String(c?.createdAt || c?.created_at || ''),
+      updatedAt: String(c?.updatedAt || c?.updated_at || '')
+    }))
+    .filter((c) => c.id && c.name && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(c.id));
+  try {
+    if (options.replace) await db.prepare('DELETE FROM account_credential_categories').run();
+    const existing = options.replace ? [] : await listCredentialCategories(env);
+    const existingById = new Map(existing.map((c) => [c.id, c]));
+    const existingNames = new Map(existing.map((c) => [c.name.toLowerCase(), c]));
+    const now = new Date().toISOString();
+    let restored = 0;
+    const skipped = [];
+    for (const category of list) {
+      const nameClash = existingNames.get(category.name.toLowerCase());
+      if (nameClash && nameClash.id !== category.id) { skipped.push(category.name); continue; }
+      await db.prepare(
+        `INSERT INTO account_credential_categories (id, name, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, sort_order=excluded.sort_order, updated_at=excluded.updated_at`
+      ).bind(
+        category.id, category.name, category.sortOrder,
+        category.createdAt || existingById.get(category.id)?.createdAt || now,
+        category.updatedAt || now
+      ).run();
+      restored += 1;
+    }
+    return { success: true, restored, skipped };
+  } catch (error) {
+    console.warn('[accounts] 還原工具密碼分類跳過:', error?.message || error);
+    return { success: false, restored: 0, skipped: [], message: error?.message || String(error) };
   }
 }

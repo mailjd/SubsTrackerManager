@@ -28,10 +28,10 @@ const notify = readView('notifyLogsPage.html', notifyLogsPageHtml);
 const database = readView('databasePage.html', databasePageHtml);
 
 describe('Batch L 版本', () => {
-  it('VERSION 3.6.7、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.7');
+  it('VERSION 3.6.8、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.8');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.7"');
+    expect(admin).toContain('content="3.6.8"');
   });
 });
 

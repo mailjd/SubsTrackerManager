@@ -29,7 +29,16 @@ import {
   normalizeAccountStatus,
   previewNextSerial,
   allocateNextSerial,
-  listAllRaw
+  listAllRaw,
+  isToolCredentialType,
+  toolCredentialType,
+  listCredentialCategories,
+  createCredentialCategory,
+  ensureCredentialCategoryByName,
+  renameCredentialCategory,
+  deleteCredentialCategory,
+  reorderCredentialCategories,
+  countCredentialCategoryPasswords
 } from '../../data/accounts.repo.js';
 import {
   createAccountDatabaseBackup,
@@ -108,13 +117,48 @@ async function clearSuperAdminFailures(env, ip) {
   await env.SUBSCRIPTIONS_KV.delete(`superadmin_attempts:${ip}`);
 }
 
-async function encryptPasswordUpdates(passwords, config) {
+async function encryptPasswordUpdates(passwords, config, env) {
   const encrypted = {};
   if (!passwords || typeof passwords !== 'object') return encrypted;
   for (const type of ACCOUNT_CREDENTIAL_TYPES) {
     if (!Object.prototype.hasOwnProperty.call(passwords, type)) continue;
     const value = typeof passwords[type] === 'string' ? passwords[type] : '';
     encrypted[type] = value.length > 0 ? await encryptCredential(value, config.CREDENTIALS_ENCRYPTION_KEY) : '';
+  }
+  // v03.06.08 需求1：工具密碼分類欄（tool:<分類id>），分類必須已存在，
+  // 避免寫入無註冊表的孤兒密文；未知分類直接報錯不靜默忽略。
+  const toolTypes = Object.keys(passwords).filter((type) => isToolCredentialType(type));
+  if (toolTypes.length) {
+    const categories = env ? await listCredentialCategories(env) : [];
+    const known = new Set(categories.map((c) => toolCredentialType(c.id)));
+    for (const type of toolTypes) {
+      if (!known.has(type)) {
+        const error = new Error(`工具密碼分類不存在：${type.slice('tool:'.length)}，請先新增分類`);
+        error.code = 'CREDENTIAL_CATEGORY_NOT_FOUND';
+        throw error;
+      }
+      const value = typeof passwords[type] === 'string' ? passwords[type] : '';
+      encrypted[type] = value.length > 0 ? await encryptCredential(value, config.CREDENTIALS_ENCRYPTION_KEY) : '';
+    }
+  }
+  return encrypted;
+}
+
+/** 導入用：raw.toolPasswords = { 分類名: 明文 }，缺失分類自動新增（SuperAdmin 路徑）。 */
+async function encryptToolPasswordsByName(toolPasswords, config, env) {
+  const encrypted = {};
+  if (!toolPasswords || typeof toolPasswords !== 'object' || Array.isArray(toolPasswords)) return encrypted;
+  for (const [name, rawValue] of Object.entries(toolPasswords)) {
+    const value = typeof rawValue === 'string' ? rawValue : '';
+    if (!value.length) continue;
+    const ensured = await ensureCredentialCategoryByName(env, name);
+    if (!ensured.success) {
+      const error = new Error(ensured.message || `工具密碼分類「${name}」無法建立`);
+      error.code = 'CREDENTIAL_CATEGORY_INVALID';
+      throw error;
+    }
+    encrypted[toolCredentialType(ensured.category.id)] =
+      await encryptCredential(value, config.CREDENTIALS_ENCRYPTION_KEY);
   }
   return encrypted;
 }
@@ -124,6 +168,20 @@ async function decryptPasswords(row, config) {
   const failed = {};
   for (const type of ACCOUNT_CREDENTIAL_TYPES) {
     const encrypted = row?.credentialsEncrypted?.[type] || '';
+    if (!encrypted) { passwords[type] = ''; failed[type] = false; continue; }
+    try {
+      passwords[type] = await decryptCredential(encrypted, config.CREDENTIALS_ENCRYPTION_KEY);
+      failed[type] = false;
+    } catch (error) {
+      console.error(`[accounts] 解密 ${type} 密码失败:`, error);
+      passwords[type] = '';
+      failed[type] = true;
+    }
+  }
+  // v03.06.08：工具密碼分類欄與固定欄同路徑解密（SuperAdmin 明文查看/導出）。
+  for (const type of Object.keys(row?.credentialsEncrypted || {})) {
+    if (!isToolCredentialType(type)) continue;
+    const encrypted = row.credentialsEncrypted[type] || '';
     if (!encrypted) { passwords[type] = ''; failed[type] = false; continue; }
     try {
       passwords[type] = await decryptCredential(encrypted, config.CREDENTIALS_ENCRYPTION_KEY);
@@ -301,7 +359,10 @@ export async function handleAccounts(request, env, path) {
         for (const type of ACCOUNT_CREDENTIAL_TYPES) {
           if (plainPasswords[type].length > 0) passwordUpdates[type] = plainPasswords[type];
         }
-        const credentialsEncrypted = await encryptPasswordUpdates(passwordUpdates, config);
+        const credentialsEncrypted = {
+          ...(await encryptPasswordUpdates(passwordUpdates, config, env)),
+          ...(await encryptToolPasswordsByName(raw.toolPasswords, config, env))
+        };
         const legacyPlainPassword = typeof raw.legacyPassword === 'string' ? raw.legacyPassword : '';
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
@@ -408,7 +469,10 @@ export async function handleAccounts(request, env, path) {
         for (const type of ACCOUNT_CREDENTIAL_TYPES) {
           if (plainPasswords[type].length > 0) passwordUpdates[type] = plainPasswords[type];
         }
-        const credentialsEncrypted = await encryptPasswordUpdates(passwordUpdates, config);
+        const credentialsEncrypted = {
+          ...(await encryptPasswordUpdates(passwordUpdates, config, env)),
+          ...(await encryptToolPasswordsByName(raw.toolPasswords, config, env))
+        };
         const metadataChanged = !existing || (realName && realName !== existing.realName) || (accountType && accountType !== existing.accountType) || (ownership && ownership !== existing.ownership) || (accountStatus && accountStatus !== existing.status);
         const legacyPasswordEncrypted = legacyPlainPassword.length > 0
           ? await encryptCredential(legacyPlainPassword, config.CREDENTIALS_ENCRYPTION_KEY)
@@ -450,11 +514,20 @@ export async function handleAccounts(request, env, path) {
       return json({ success: false, message: '导出全部账号数据（含明文密码）需要先进入 SuperAdmin mode，Admin 不可导出' }, 403);
     }
     const rows = await listAllRaw(env);
+    const passwordCategories = await listCredentialCategories(env);
+    const categoryNameByType = new Map(passwordCategories.map((c) => [toolCredentialType(c.id), c.name]));
     const items = [];
     for (const row of rows) {
       const sensitive = await decryptPasswords(row, config);
       const decryptFailed = ACCOUNT_CREDENTIAL_TYPES.filter((type) => sensitive.failed[type]);
       if (sensitive.legacyFailed) decryptFailed.push('legacy');
+      // v03.06.08：工具密碼以分類名導出，導入時依名對應/自動建分類。
+      const toolPasswords = {};
+      for (const [type, value] of Object.entries(sensitive.passwords)) {
+        if (!isToolCredentialType(type)) continue;
+        if (sensitive.failed[type]) decryptFailed.push(type);
+        if (value) toolPasswords[categoryNameByType.get(type) || type] = value;
+      }
       items.push({
         accountSerial: row.accountSerial,
         account: row.account,
@@ -465,6 +538,7 @@ export async function handleAccounts(request, env, path) {
         wechatPassword: sensitive.passwords.wechat || '',
         qqPassword: sensitive.passwords.qq || '',
         legacyPassword: sensitive.legacyPassword || '',
+        toolPasswords,
         ownership: row.ownership || '',
         status: row.status || '生效',
         createdAt: row.createdAt || '',
@@ -472,7 +546,48 @@ export async function handleAccounts(request, env, path) {
         ...(decryptFailed.length ? { passwordDecryptFailed: decryptFailed } : {})
       });
     }
-    return json({ success: true, total: items.length, items });
+    return json({ success: true, total: items.length, passwordCategories, items });
+  }
+
+  // v03.06.08 需求1：工具密碼分類管理。讀取 Admin 可（渲染欄位），
+  // 新增/改名/刪除/排序為非 GET，已由上方 SuperAdmin 門禁把關。
+  if (path === '/accounts/password-categories' && method === 'GET') {
+    const categories = await listCredentialCategories(env);
+    const items = [];
+    for (const category of categories) {
+      items.push({ ...category, passwordCount: await countCredentialCategoryPasswords(env, category.id) });
+    }
+    return json({ success: true, items });
+  }
+  if (path === '/accounts/password-categories' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const result = await createCredentialCategory(env, body?.name);
+    return json(result, result.success ? 201 : 400);
+  }
+  if (path === '/accounts/password-categories/reorder' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const result = await reorderCredentialCategories(env, body?.ids);
+    return json(result, result.success ? 200 : 400);
+  }
+  if (path === '/accounts/password-categories/item') {
+    const categoryId = String(url.searchParams.get('id') || '').trim();
+    if (!categoryId) return json({ success: false, message: '缺少分類 id 參數' }, 400);
+    if (method === 'PUT') {
+      let body;
+      try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+      const result = await renameCredentialCategory(env, categoryId, body?.name);
+      return json(result, result.success ? 200 : 400);
+    }
+    if (method === 'DELETE') {
+      let body = {};
+      try { body = await request.json(); } catch { body = {}; }
+      const force = body?.force === true || url.searchParams.get('force') === '1';
+      const result = await deleteCredentialCategory(env, categoryId, { force });
+      return json(result, result.success ? 200 : (result.code === 'CATEGORY_IN_USE' ? 409 : 400));
+    }
+    return json({ success: false, message: '不支持的请求方法' }, 405);
   }
 
   if (path === '/accounts/options' && method === 'GET') return json({ success: true, items: await listOptions(env) });
@@ -520,8 +635,9 @@ export async function handleAccounts(request, env, path) {
     const page = Number(url.searchParams.get('page')) || 1;
     const pageSize = Number(url.searchParams.get('pageSize')) || 20;
     const q = url.searchParams.get('q') || '';
-    const sortKey = url.searchParams.get('sortKey') || 'updatedAt';
-    const sortDir = url.searchParams.get('sortDir') || 'desc';
+    // v03.06.08 需求3：預設帳號序號自然升序。
+    const sortKey = url.searchParams.get('sortKey') || 'accountSerial';
+    const sortDir = url.searchParams.get('sortDir') || (sortKey === 'accountSerial' ? 'asc' : 'desc');
     const { filters, error } = parseFiltersParam(url);
     if (error) return json({ success: false, message: error }, 400);
     try {
@@ -560,7 +676,8 @@ export async function handleAccounts(request, env, path) {
       }
     }
     const config = await getConfig(env);
-    const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config);
+    const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config, env).catch((e) => ({ __error: e }));
+    if (credentialsEncrypted.__error) return json({ success: false, message: credentialsEncrypted.__error.message }, 400);
     const result = await upsert(env, {
       accountSerial,
       account,
@@ -615,7 +732,8 @@ export async function handleAccounts(request, env, path) {
       const current = await getByAccount(env, accountKey);
       if (!current) return json({ success: false, message: '账号记录不存在' }, 404);
       const config = await getConfig(env);
-      const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config);
+      const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config, env).catch((e) => ({ __error: e }));
+    if (credentialsEncrypted.__error) return json({ success: false, message: credentialsEncrypted.__error.message }, 400);
       const result = await updateAndPropagate(env, accountKey, {
         accountSerial: String(body?.accountSerial || current.accountSerial).trim(),
         account: String(body?.account || current.account).trim(),
@@ -682,7 +800,8 @@ export async function handleAccounts(request, env, path) {
     const current = await getBySerial(env, serial);
     if (!current) return json({ success: false, message: '账号记录不存在' }, 404);
     const config = await getConfig(env);
-    const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config);
+    const credentialsEncrypted = await encryptPasswordUpdates(body?.passwords, config, env).catch((e) => ({ __error: e }));
+    if (credentialsEncrypted.__error) return json({ success: false, message: credentialsEncrypted.__error.message }, 400);
     const result = await updateAndPropagate(env, serial, {
       accountSerial: String(body?.accountSerial || serial).trim(),
       account: String(body?.account || '').trim(),

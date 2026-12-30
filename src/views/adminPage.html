@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.7">
+  <meta name="substracker-build" content="3.6.8">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -677,6 +677,10 @@
 
       <div class="bulk-action-bar mt-3 px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3 text-sm">
+          <label class="inline-flex items-center cursor-pointer" title="同名同账号只显示最新一条订阅（原始/表格模式一致，只影响显示不删数据）">
+            <input type="checkbox" id="uniqueAccountToggle" class="form-checkbox h-4 w-4 text-indigo-600 rounded border-gray-300">
+            <span class="ml-2 text-gray-700">唯一帳號</span>
+          </label>
           <label class="inline-flex items-center cursor-pointer">
             <input type="checkbox" id="selectAllFiltered" class="form-checkbox h-4 w-4 text-indigo-600 rounded border-gray-300">
             <span class="ml-2 text-gray-700">选择当前筛选</span>
@@ -699,7 +703,7 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.7</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.8</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
@@ -780,7 +784,7 @@
 
     <div id="subscriptionsCardView" class="subscription-card-grid hidden"></div>
 
-    <div id="subscriptionPagination" class="subscription-pagination mt-5 bg-white border border-gray-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
+    <div id="subscriptionPagination" class="subscription-pagination sticky-pagination mt-5 bg-white border border-gray-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
       <div id="subscriptionPageSummary" class="text-sm text-gray-500">第 1 / 1 页，共 0 条</div>
       <div class="flex flex-wrap items-center gap-2">
         <select id="subscriptionPageSize" class="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white">
@@ -1902,6 +1906,126 @@ const lunarBiz = {
     let subscriptionPageSize = ['10', '20', '50', '100', 'all'].includes(storedSubscriptionPageSize) ? storedSubscriptionPageSize : '20';
     let subscriptionCurrentPage = 1;
 
+    // ── v03.06.08 需求4/7：原始/表格（及卡片）模式篩選獨立 + 唯一帳號 ──
+    // 每模式各自保存頂部篩選（關鍵字/分類/類型/模式/狀態）、頁碼、每頁條數，
+    // 切換模式時保存舊模式、還原新模式，互不影響；表頭篩選/排序/欄位狀態
+    // 原始模式走 unifiedTable:subscriptionOriginal、表格模式走既有 layout/
+    // headerFilters key，本來就分開，本版再確保套用時只套當前模式。
+    // 唯一帳號為兩模式一致的顯示開關（共用一個勾選，持久化），不屬模式篩選。
+    const MODE_FILTER_KEY = 'subscriptionModeFiltersV1';
+    const UNIQUE_ACCOUNT_KEY = 'subscriptionUniqueAccountOnlyV1';
+    let uniqueAccountOnly = false;
+    try { uniqueAccountOnly = localStorage.getItem(UNIQUE_ACCOUNT_KEY) === '1'; } catch (e) {}
+    function defaultModeFilterState() {
+      return { keyword: '', category: '', customType: '', mode: '', status: '', page: 1, pageSize: subscriptionPageSize };
+    }
+    function loadModeFilterStates() {
+      const states = { original: defaultModeFilterState(), table: defaultModeFilterState(), card: defaultModeFilterState() };
+      try {
+        const parsed = JSON.parse(localStorage.getItem(MODE_FILTER_KEY) || 'null');
+        if (parsed && typeof parsed === 'object') {
+          ['original', 'table', 'card'].forEach((mode) => {
+            if (parsed[mode] && typeof parsed[mode] === 'object') {
+              states[mode] = { ...states[mode], ...parsed[mode] };
+              if (!['10', '20', '50', '100', 'all'].includes(String(states[mode].pageSize))) states[mode].pageSize = '20';
+              states[mode].page = Math.max(1, Number(states[mode].page) || 1);
+            }
+          });
+        }
+      } catch (e) {}
+      return states;
+    }
+    let modeFilterStates = loadModeFilterStates();
+    let modeFilterInitialized = false;
+    function saveModeFilterStates() {
+      try { localStorage.setItem(MODE_FILTER_KEY, JSON.stringify(modeFilterStates)); } catch (e) {}
+    }
+    function captureModeFilterState(mode) {
+      if (!modeFilterStates[mode]) return;
+      const value = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+      modeFilterStates[mode] = {
+        keyword: value('searchKeyword'),
+        category: value('categoryFilter'),
+        customType: value('customTypeFilter'),
+        mode: value('modeFilter'),
+        status: value('statusFilter'),
+        page: subscriptionCurrentPage,
+        pageSize: subscriptionPageSize
+      };
+      saveModeFilterStates();
+    }
+    function applyModeFilterState(mode) {
+      const state = modeFilterStates[mode] || defaultModeFilterState();
+      const setValue = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setValue('searchKeyword', state.keyword);
+      setValue('categoryFilter', state.category);
+      setValue('customTypeFilter', state.customType);
+      setValue('modeFilter', state.mode);
+      setValue('statusFilter', state.status);
+      const clearBtn = document.getElementById('clearSearch');
+      if (clearBtn) clearBtn.style.display = state.keyword ? '' : 'none';
+      subscriptionCurrentPage = Math.max(1, Number(state.page) || 1);
+      subscriptionPageSize = ['10', '20', '50', '100', 'all'].includes(String(state.pageSize)) ? String(state.pageSize) : '20';
+      const sizeSelect = document.getElementById('subscriptionPageSize');
+      if (sizeSelect) sizeSelect.value = subscriptionPageSize;
+    }
+    // 唯一帳號：同（訂閱名稱+帳號）只保留最新一條。最新判斷依序：
+    // 開始日期新者 → 最後修改新者 → 建立時間新者。只影響顯示，不刪數據；
+    // 在篩選後、分頁前套用，批量選擇只選顯示中的最新條。
+    function dedupeUniqueAccount(list) {
+      const best = new Map();
+      const stamp = (sub) => [
+        Date.parse(sub.startDate || '') || 0,
+        Date.parse(sub.updatedAt || '') || 0,
+        Date.parse(sub.createdAt || '') || 0
+      ];
+      (list || []).forEach((sub) => {
+        const key = String(sub.name || '').trim().toLowerCase() + '\u0000' + String(sub.account || '').trim().toLowerCase();
+        const current = best.get(key);
+        if (!current) { best.set(key, sub); return; }
+        const a = stamp(sub); const b = stamp(current);
+        for (let i = 0; i < a.length; i++) {
+          if (a[i] !== b[i]) { if (a[i] > b[i]) best.set(key, sub); break; }
+        }
+      });
+      const winners = new Set(best.values());
+      return (list || []).filter((sub) => winners.has(sub));
+    }
+    window.__dedupeUniqueAccount = dedupeUniqueAccount;
+    // 原始模式表頭欄值（全數據篩選/排序用，與摘要表顯示語意一致）
+    function originalColumnValue(sub, col) {
+      if (!sub) return '';
+      switch (col) {
+        case 'name': return String(sub.name || '');
+        case 'type': return String(sub.customType || '其他');
+        case 'expiry': return formatDateInputInTimezone(sub.expiryDate, globalTimezone) || '';
+        case 'amount': return sub.amount === null || sub.amount === undefined || sub.amount === '' || Number.isNaN(Number(sub.amount))
+          ? '' : Number(sub.amount).toFixed(2);
+        case 'reminder': return getReminderSettings(sub).displayText || '';
+        case 'status': return getSubscriptionLifecycleState(sub).text;
+        default: return '';
+      }
+    }
+    window.__originalFacetValues = function (col) {
+      const counts = new Map();
+      (subscriptionsCache || []).forEach((sub) => {
+        const value = originalColumnValue(sub, col);
+        counts.set(value, (counts.get(value) || 0) + 1);
+      });
+      return [...counts.entries()].map(([value, count]) => ({ value, count }));
+    };
+    let suppressOriginalHeaderRender = false;
+    window.__applyOriginalHeaderState = function () {
+      if (suppressOriginalHeaderRender) return;
+      subscriptionCurrentPage = 1;
+      renderSubscriptionTable();
+    };
+    window.clearOriginalHeaderFilters = function () {
+      suppressOriginalHeaderRender = true;
+      try { if (window.resetUnifiedTableFilters) window.resetUnifiedTableFilters('subscriptionOriginal'); }
+      finally { suppressOriginalHeaderRender = false; }
+    };
+
     function updateSubscriptionPagination(totalItems) {
       const sizeSelect = document.getElementById('subscriptionPageSize');
       const summary = document.getElementById('subscriptionPageSummary');
@@ -2175,11 +2299,22 @@ const lunarBiz = {
         if (card) card.classList.toggle('selected', input.checked);
         const excelRow = input.closest('#subscriptionsTableView tr');
         if (excelRow) excelRow.classList.toggle('excel-row-selected', input.checked);
+        const originalRow = input.closest('#subscriptionsBody tr');
+        if (originalRow) originalRow.classList.toggle('row-selected', input.checked);
       });
     }
 
     function setSubscriptionViewMode(mode) {
-      subscriptionViewMode = ['original', 'table', 'card'].includes(mode) ? mode : 'original';
+      const nextMode = ['original', 'table', 'card'].includes(mode) ? mode : 'original';
+      if (!modeFilterInitialized) {
+        modeFilterInitialized = true;
+        subscriptionViewMode = nextMode;
+        applyModeFilterState(nextMode);
+      } else if (nextMode !== subscriptionViewMode) {
+        captureModeFilterState(subscriptionViewMode);
+        subscriptionViewMode = nextMode;
+        applyModeFilterState(nextMode);
+      }
       localStorage.setItem('subscriptionViewModeV2', subscriptionViewMode);
       localStorage.setItem('subscriptionViewMode', subscriptionViewMode);
       const original = document.getElementById('subscriptionsOriginalView');
@@ -2419,25 +2554,56 @@ const lunarBiz = {
         filtered = filtered.filter(subscription => getSubscriptionLifecycleState(subscription).key === selectedStatus);
       }
 
-      // v3.3.11：表头下拉菜单的 Excel 风格多值筛选，与顶部筛选条件叠加生效。
-      if (typeof window.applySubscriptionHeaderFilters === 'function') {
+      // v03.06.08 需求4/5：表頭篩選只套當前模式且基於全部訂閱（分頁前）。
+      if (subscriptionViewMode === 'table' && typeof window.applySubscriptionHeaderFilters === 'function') {
         filtered = window.applySubscriptionHeaderFilters(filtered);
+      } else if (subscriptionViewMode === 'original') {
+        const originalState = typeof window.getUnifiedTableState === 'function'
+          ? window.getUnifiedTableState('subscriptionOriginal') : null;
+        const originalFilters = (originalState && originalState.filters) || {};
+        Object.entries(originalFilters).forEach(([col, selected]) => {
+          const allowed = new Set((selected || []).map((v) => String(v)));
+          filtered = filtered.filter((sub) => allowed.has(originalColumnValue(sub, col)));
+        });
       }
+      // v03.06.08 需求7：唯一帳號（兩模式一致，篩選後、分頁前）
+      if (uniqueAccountOnly) filtered = dedupeUniqueAccount(filtered);
 
       if (filtered.length === 0) {
         lastFilteredSubscriptions = [];
         updateSubscriptionPagination(0);
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-gray-500"><div>没有符合条件的订阅</div><button onclick="document.getElementById(\'searchKeyword\').value=\'\';document.getElementById(\'clearSearch\').style.display=\'none\';document.getElementById(\'categoryFilter\').value=\'\';document.getElementById(\'customTypeFilter\').value=\'\';document.getElementById(\'modeFilter\').value=\'\';document.getElementById(\'statusFilter\').value=\'\';if(window.clearSubscriptionHeaderFilters)window.clearSubscriptionHeaderFilters(false);subscriptionCurrentPage=1;renderSubscriptionTable();" class="mt-2 text-sm text-indigo-600 hover:text-indigo-800"><i class="fas fa-undo mr-1"></i>清除筛选条件</button></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-gray-500"><div>没有符合条件的订阅</div><button onclick="document.getElementById(\'searchKeyword\').value=\'\';document.getElementById(\'clearSearch\').style.display=\'none\';document.getElementById(\'categoryFilter\').value=\'\';document.getElementById(\'customTypeFilter\').value=\'\';document.getElementById(\'modeFilter\').value=\'\';document.getElementById(\'statusFilter\').value=\'\';if(window.clearSubscriptionHeaderFilters)window.clearSubscriptionHeaderFilters(false);if(window.clearOriginalHeaderFilters)window.clearOriginalHeaderFilters();subscriptionCurrentPage=1;renderSubscriptionTable();" class="mt-2 text-sm text-indigo-600 hover:text-indigo-800"><i class="fas fa-undo mr-1"></i>清除筛选条件</button></td></tr>';
         renderSubscriptionExcelTable([]);
         renderSubscriptionCards([]);
         updateSelectionUI();
         setSubscriptionViewMode(subscriptionViewMode);
+        captureModeFilterState(subscriptionViewMode);
         return;
       }
 
-      filtered.sort(typeof window.getSubscriptionTableSortComparator === 'function'
-        ? window.getSubscriptionTableSortComparator()
-        : ((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate)));
+      if (subscriptionViewMode === 'table' && typeof window.getSubscriptionTableSortComparator === 'function') {
+        filtered.sort(window.getSubscriptionTableSortComparator());
+      } else if (subscriptionViewMode === 'original') {
+        const originalState = typeof window.getUnifiedTableState === 'function'
+          ? window.getUnifiedTableState('subscriptionOriginal') : null;
+        const sort = originalState && originalState.sort;
+        if (sort && sort.col && ['asc', 'desc'].includes(sort.dir)) {
+          const dir = sort.dir === 'desc' ? -1 : 1;
+          filtered.sort((a, b) => {
+            const va = originalColumnValue(a, sort.col);
+            const vb = originalColumnValue(b, sort.col);
+            const na = Number(va); const nb = Number(vb);
+            const cmp = va !== '' && vb !== '' && Number.isFinite(na) && Number.isFinite(nb)
+              ? na - nb
+              : String(va).localeCompare(String(vb), 'zh-Hans-CN', { numeric: true });
+            return cmp * dir;
+          });
+        } else {
+          filtered.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+        }
+      } else {
+        filtered.sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+      }
       lastFilteredSubscriptions = filtered;
       const pageRange = updateSubscriptionPagination(filtered.length);
       const pageItems = filtered.slice(pageRange.start, pageRange.end);
@@ -2447,7 +2613,7 @@ const lunarBiz = {
 
       pageItems.forEach(subscription => {
         const row = document.createElement('tr');
-        row.className = (subscription.isActive === false ? 'hover:bg-gray-50 bg-gray-100' : 'hover:bg-gray-50') + (selectedSubscriptionIds.has(String(subscription.id)) ? ' bg-indigo-50' : '');
+        row.className = (subscription.isActive === false ? 'hover:bg-gray-50 bg-gray-100' : 'hover:bg-gray-50') + (selectedSubscriptionIds.has(String(subscription.id)) ? ' row-selected' : '');
 
         const calendarTypeHtml = subscription.useLunar
           ? '<div class="text-xs text-purple-600 mt-1">日历类型：农历</div>'
@@ -2710,6 +2876,7 @@ const lunarBiz = {
       });
       updateSelectionUI();
       setSubscriptionViewMode(subscriptionViewMode);
+      captureModeFilterState(subscriptionViewMode);
 
       if (window.matchMedia('(hover: hover)').matches) {
           attachHoverListeners();
@@ -2750,9 +2917,19 @@ const lunarBiz = {
     const originalViewBtn = document.getElementById('originalViewBtn');
     const tableViewBtn = document.getElementById('tableViewBtn');
     const cardViewBtn = document.getElementById('cardViewBtn');
-    if (originalViewBtn) originalViewBtn.addEventListener('click', () => setSubscriptionViewMode('original'));
-    if (tableViewBtn) tableViewBtn.addEventListener('click', () => setSubscriptionViewMode('table'));
-    if (cardViewBtn) cardViewBtn.addEventListener('click', () => setSubscriptionViewMode('card'));
+    if (originalViewBtn) originalViewBtn.addEventListener('click', () => { setSubscriptionViewMode('original'); renderSubscriptionTable(); });
+    if (tableViewBtn) tableViewBtn.addEventListener('click', () => { setSubscriptionViewMode('table'); renderSubscriptionTable(); });
+    if (cardViewBtn) cardViewBtn.addEventListener('click', () => { setSubscriptionViewMode('card'); renderSubscriptionTable(); });
+    const uniqueAccountToggle = document.getElementById('uniqueAccountToggle');
+    if (uniqueAccountToggle) {
+      uniqueAccountToggle.checked = uniqueAccountOnly;
+      uniqueAccountToggle.addEventListener('change', () => {
+        uniqueAccountOnly = uniqueAccountToggle.checked;
+        try { localStorage.setItem(UNIQUE_ACCOUNT_KEY, uniqueAccountOnly ? '1' : '0'); } catch (e) {}
+        subscriptionCurrentPage = 1;
+        renderSubscriptionTable();
+      });
+    }
 
     const subscriptionPageSizeEl = document.getElementById('subscriptionPageSize');
     if (subscriptionPageSizeEl) {
@@ -8023,7 +8200,14 @@ const lunarBiz = {
         key: 'subscriptionOriginal',
         cols: ['select', 'name', 'type', 'expiry', 'amount', 'reminder', 'status', 'actions'],
         fixedLeft: ['select'],
-        fixedRight: ['actions']
+        fixedRight: ['actions'],
+        dataMode: true,
+        facetValues: function (col) {
+          return typeof window.__originalFacetValues === 'function' ? window.__originalFacetValues(col) : [];
+        },
+        onStateChange: function () {
+          if (typeof window.__applyOriginalHeaderState === 'function') window.__applyOriginalHeaderState();
+        }
       });
     }
   });

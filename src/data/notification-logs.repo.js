@@ -101,63 +101,151 @@ export async function writeLog(env, entry) {
 }
 
 /**
- * 查询通知日志。
- *
- * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
- * @param {{
- *   subId?: string,
- *   subIds?: string[],
- *   channel?: string,
- *   status?: 'success'|'failed',
- *   since?: string|Date|number,
- *   until?: string|Date|number,
- *   limit?: number
- * }} [filter]
- * @returns {Promise<NotifyLogEntry[]>}
+ * v03.06.09 需求2：聚合通知正文拆分。聚合正文由多個「⚠ 名稱」塊以空行
+ * 分隔（formatNotificationContent 格式）；單塊或非此格式回 null（不拆）。
+ * @param {any} content
+ * @returns {Array<{name: string, block: string}>|null}
  */
-export async function query(env, filter = {}) {
-  const limit = Math.min(500, Math.max(1, filter.limit || 100));
+export function splitNotifyContentBlocks(content) {
+  const text = String(content || '').trim();
+  if (!text) return null;
+  const blocks = text.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
+  if (blocks.length < 2) return null;
+  const parsed = [];
+  for (const block of blocks) {
+    const firstLine = block.split('\n')[0].trim();
+    const match = firstLine.match(/^⚠\s*(.+)$/);
+    if (!match) return null;
+    parsed.push({ name: match[1].trim(), block });
+  }
+  return parsed;
+}
 
-  // KV.list 仅支持前缀，无法按多字段过滤，全部拉到内存再过滤
-  const all = [];
-  let cursor;
-  do {
-    const res = await env.SUBSCRIPTIONS_KV.list({
-      prefix: PREFIX,
-      cursor,
-      limit: 1000
-    });
-    for (const k of res.keys) all.push(k.name);
-    cursor = res.list_complete ? undefined : res.cursor;
-  } while (cursor && all.length < 5000);
+/**
+ * v03.06.09 需求2：把一條原始記錄展開為顯示行。舊聚合記錄（正文多塊）
+ * 拆成每工具一條：key = 原 key + '#split:<序號>'（虛擬 key，刪除時
+ * 只移除該塊並回寫其餘塊，見 deleteByKeys）；subName 為該塊工具名，
+ * subId 以名稱映射回訂閱 id（同名多訂閱取其一，篩選另以 subName 命中；
+ * 訂閱已刪除時 subId 保留原歸屬、顯示以 subName 為準）。
+ * 新派發已逐工具寫入（單塊），不拆。nameById: id→名稱。
+ */
+export function expandNotifyLog(log, nameById = {}) {
+  const blocks = splitNotifyContentBlocks(log && log.content);
+  if (!blocks) {
+    return [{ ...log, subName: nameById[log.subId] || undefined }];
+  }
+  const idByName = {};
+  for (const [id, name] of Object.entries(nameById || {})) {
+    if (name && !(name in idByName)) idByName[name] = id;
+  }
+  return blocks.map((part, index) => ({
+    ...log,
+    key: `${log.key}#split:${index}`,
+    baseKey: log.key,
+    splitIndex: index,
+    splitCount: blocks.length,
+    subId: idByName[part.name] || log.subId,
+    subName: part.name,
+    title: `⚠ ${part.name}`,
+    content: part.block
+  }));
+}
 
-  // 按 key 字典序倒序 = 时间倒序（因为 ymdh 在前缀后）
-  all.sort((a, b) => b.localeCompare(a));
+/** 解析 notify_log key 各段（subId 可含 ':'，故由尾段倒拆）。 */
+export function parseNotifyLogKey(key) {
+  const text = String(key || '');
+  if (!text.startsWith(PREFIX)) return null;
+  const parts = text.slice(PREFIX.length).split(':');
+  if (parts.length < 5) return null;
+  const rand = parts.pop();
+  const channel = parts.pop();
+  const ruleId = parts.pop();
+  const ymdh = parts.shift();
+  return { ymdh, subId: parts.join(':'), ruleId, channel, rand };
+}
 
+const GET_CONCURRENCY = 50;
+
+/**
+ * v03.06.09 需求1：單次掃描（列表+統計共用，舊版 query 與 queryStats
+ * 各掃一次、且逐條 await get，600 條即 1200 次串行往返）。
+ * 優化：①key 前綴剪枝——ymdh 超出 since/until 小時、channel 段不符的
+ * key 不 get（subId 段不剪枝：舊聚合記錄歸屬第一工具，其他工具只在
+ * 正文，剪了會漏拆分行）；②並行 get（併發 50）；③展開拆分行後才
+ * 篩選/統計，byTool/byChannel 跟隨篩選且與列表同源，正確性不變。
+ * 回傳篩選後全部顯示行（時間倒序），limit 由呼叫端截斷。
+ */
+async function scanNotifyLogs(env, filter = {}, nameById = {}) {
   const sinceTs = filter.since ? new Date(filter.since).getTime() : 0;
   const untilTs = filter.until ? new Date(filter.until).getTime() : Number.POSITIVE_INFINITY;
+  const sinceYmdh = filter.since ? ymdhUtc(new Date(sinceTs)) : '';
+  const untilYmdh = filter.until ? ymdhUtc(new Date(untilTs)) : '';
 
-  const out = [];
-  for (const key of all) {
-    if (out.length >= limit) break;
-    const raw = await env.SUBSCRIPTIONS_KV.get(key);
-    if (!raw) continue;
-    try {
-      const obj = JSON.parse(raw);
-      if (filter.subId && obj.subId !== filter.subId) continue;
-      // v03.06.08 需求9：同名訂閱多個 id 一併命中（下拉以名稱去重）。
-      if (Array.isArray(filter.subIds) && filter.subIds.length && !filter.subIds.includes(obj.subId)) continue;
-      if (filter.channel && obj.channel !== filter.channel) continue;
-      if (filter.status && obj.status !== filter.status) continue;
-      const tsMs = new Date(obj.timestamp).getTime();
-      if (tsMs < sinceTs || tsMs > untilTs) continue;
-      out.push({ key, ...obj });
-    } catch {
-      /* skip */
+  const keys = [];
+  let cursor;
+  do {
+    const res = await env.SUBSCRIPTIONS_KV.list({ prefix: PREFIX, cursor, limit: 1000 });
+    for (const k of res.keys) {
+      const parsed = parseNotifyLogKey(k.name);
+      if (parsed) {
+        if (sinceYmdh && parsed.ymdh < sinceYmdh) continue;
+        if (untilYmdh && parsed.ymdh > untilYmdh) continue;
+        if (filter.channel && parsed.channel !== filter.channel) continue;
+      }
+      keys.push(k.name);
     }
-  }
+    cursor = res.list_complete ? undefined : res.cursor;
+  } while (cursor && keys.length < 5000);
 
-  return out;
+  const rows = [];
+  for (let i = 0; i < keys.length; i += GET_CONCURRENCY) {
+    const batch = keys.slice(i, i + GET_CONCURRENCY);
+    const raws = await Promise.all(batch.map((key) => env.SUBSCRIPTIONS_KV.get(key)));
+    raws.forEach((raw, idx) => {
+      if (!raw) return;
+      try {
+        const obj = JSON.parse(raw);
+        for (const row of expandNotifyLog({ key: batch[idx], ...obj }, nameById)) {
+          if (filter.subId && row.subId !== filter.subId && !(filter.subName && row.subName === filter.subName)) continue;
+          if (Array.isArray(filter.subIds) && filter.subIds.length
+            && !filter.subIds.includes(row.subId)
+            && !(filter.subName && row.subName === filter.subName)) continue;
+          if (filter.channel && row.channel !== filter.channel) continue;
+          if (filter.status && row.status !== filter.status) continue;
+          const tsMs = new Date(row.timestamp).getTime();
+          if (tsMs < sinceTs || tsMs > untilTs) continue;
+          rows.push(row);
+        }
+      } catch { /* skip */ }
+    });
+  }
+  rows.sort((a, b) =>
+    String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
+    || String(b.key).localeCompare(String(a.key)));
+  return rows;
+}
+
+/**
+ * 查询通知日志（顯示行，舊聚合已拆分）。
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {any} [filter] { subId, subIds, subName, channel, status, since, until, limit }
+ * @param {Record<string,string>} [nameById]
+ * @returns {Promise<NotifyLogEntry[]>}
+ */
+export async function query(env, filter = {}, nameById = {}) {
+  const limit = Math.min(500, Math.max(1, filter.limit || 100));
+  const rows = await scanNotifyLogs(env, filter, nameById);
+  return rows.slice(0, limit);
+}
+
+/**
+ * v03.06.09 需求1/2：列表+統計單次掃描。stats 對篩選後全集計算
+ * （不受 limit 截斷），logs 為前 limit 條。
+ */
+export async function queryWithStats(env, filter = {}, nameById = {}) {
+  const limit = Math.min(500, Math.max(1, filter.limit || 100));
+  const rows = await scanNotifyLogs(env, filter, nameById);
+  return { logs: rows.slice(0, limit), stats: groupNotifyLogStats(rows, nameById) };
 }
 
 /**
@@ -181,15 +269,63 @@ export async function recentForSubscription(env, subId, limit = 20) {
  * @param {string[]} keys
  * @returns {Promise<{requested:number, deleted:number, rejected:string[]}>}
  */
-export async function deleteByKeys(env, keys) {
+export async function deleteByKeys(env, keys, nameById = {}) {
   const unique = [...new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || '')))];
-  const valid = unique.filter((k) => k.startsWith(PREFIX) && k.length > PREFIX.length);
-  const rejected = unique.filter((k) => !valid.includes(k));
-  const capped = valid.slice(0, 1000);
-  for (const key of capped) {
-    await env.SUBSCRIPTIONS_KV.delete(key);
+  const plain = [];
+  const splitByBase = new Map(); // baseKey -> Set<splitIndex>
+  const rejected = [];
+  for (const key of unique) {
+    const match = key.match(/^(notify_log:.+)#split:(\d+)$/);
+    if (match) {
+      if (!splitByBase.has(match[1])) splitByBase.set(match[1], new Set());
+      splitByBase.get(match[1]).add(Number(match[2]));
+    } else if (key.startsWith(PREFIX) && key.length > PREFIX.length) {
+      plain.push(key);
+    } else {
+      rejected.push(key);
+    }
   }
-  return { requested: unique.length, deleted: capped.length, rejected };
+  let deleted = 0;
+  for (const key of plain.slice(0, 1000)) {
+    await env.SUBSCRIPTIONS_KV.delete(key);
+    deleted += 1;
+    splitByBase.delete(key); // 整條已刪，同組拆分行一併計入下方不重複處理
+  }
+  // v03.06.09 需求2：拆分行刪除只移除該工具塊，其餘塊回寫原記錄，
+  // 不誤刪成組；塊全刪才刪 key。回寫 TTL 按原 timestamp+30 天剩餘計。
+  const idByName = {};
+  for (const [id, name] of Object.entries(nameById || {})) {
+    if (name && !(name in idByName)) idByName[name] = id;
+  }
+  for (const [baseKey, indexes] of splitByBase) {
+    const raw = await env.SUBSCRIPTIONS_KV.get(baseKey);
+    if (!raw) { deleted += indexes.size; continue; }
+    let obj;
+    try { obj = JSON.parse(raw); } catch { obj = null; }
+    const blocks = obj ? splitNotifyContentBlocks(obj.content) : null;
+    if (!blocks) {
+      await env.SUBSCRIPTIONS_KV.delete(baseKey);
+      deleted += indexes.size;
+      continue;
+    }
+    const remaining = blocks.filter((_, i) => !indexes.has(i));
+    deleted += blocks.length - remaining.length;
+    if (!remaining.length) {
+      await env.SUBSCRIPTIONS_KV.delete(baseKey);
+      continue;
+    }
+    const tsMs = new Date(obj.timestamp).getTime();
+    const ttlSec = Number.isFinite(tsMs)
+      ? Math.max(60, Math.floor((tsMs + DEFAULT_TTL_SEC * 1000 - Date.now()) / 1000))
+      : DEFAULT_TTL_SEC;
+    await env.SUBSCRIPTIONS_KV.put(baseKey, JSON.stringify({
+      ...obj,
+      subId: idByName[remaining[0].name] || obj.subId,
+      title: remaining.length === 1 ? `⚠ ${remaining[0].name}` : obj.title,
+      content: remaining.map((part) => part.block).join('\n\n')
+    }), { expirationTtl: ttlSec });
+  }
+  return { requested: unique.length, deleted, rejected };
 }
 
 /**
@@ -239,7 +375,7 @@ export function groupNotifyLogStats(logs, nameById = {}) {
     if (String(log.timestamp || '') > group.latestAt) group.latestAt = String(log.timestamp || '');
   };
   for (const log of Array.isArray(logs) ? logs : []) {
-    const toolName = String(nameById[log.subId] || log.subId || '未知訂閱');
+    const toolName = String(log.subName || nameById[log.subId] || log.subId || '未知訂閱');
     bump(byTool, toolName, log);
     bump(byChannel, String(log.channel || '未知渠道'), log);
   }
@@ -257,36 +393,10 @@ export function groupNotifyLogStats(logs, nameById = {}) {
 }
 
 /**
- * 統計查詢：與 query 同篩選語意但不受 limit 截斷（掃描上限與 query 一致 5000 key），
- * 回傳 groupNotifyLogStats 結果。nameById 由呼叫端提供訂閱 id→名稱。
+ * 統計查詢：與 query 同篩選語意、單次掃描（v03.06.09 需求1，
+ * 舊版先 query 掃一次、滿 500 再全量重掃）。
  */
 export async function queryStats(env, filter = {}, nameById = {}) {
-  const logs = await query(env, { ...filter, limit: 500 });
-  // query 上限 500；統計需要全量時逐頁擴大不現實，改為直接掃描：
-  if (logs.length < 500) return groupNotifyLogStats(logs, nameById);
-  const all = [];
-  let cursor;
-  const keys = [];
-  do {
-    const res = await env.SUBSCRIPTIONS_KV.list({ prefix: PREFIX, cursor, limit: 1000 });
-    for (const k of res.keys) keys.push(k.name);
-    cursor = res.list_complete ? undefined : res.cursor;
-  } while (cursor && keys.length < 5000);
-  const sinceTs = filter.since ? new Date(filter.since).getTime() : 0;
-  const untilTs = filter.until ? new Date(filter.until).getTime() : Number.POSITIVE_INFINITY;
-  for (const key of keys) {
-    const raw = await env.SUBSCRIPTIONS_KV.get(key);
-    if (!raw) continue;
-    try {
-      const obj = JSON.parse(raw);
-      if (filter.subId && obj.subId !== filter.subId) continue;
-      if (Array.isArray(filter.subIds) && filter.subIds.length && !filter.subIds.includes(obj.subId)) continue;
-      if (filter.channel && obj.channel !== filter.channel) continue;
-      if (filter.status && obj.status !== filter.status) continue;
-      const tsMs = new Date(obj.timestamp).getTime();
-      if (tsMs < sinceTs || tsMs > untilTs) continue;
-      all.push({ key, ...obj });
-    } catch { /* skip */ }
-  }
-  return groupNotifyLogStats(all, nameById);
+  const rows = await scanNotifyLogs(env, filter, nameById);
+  return groupNotifyLogStats(rows, nameById);
 }

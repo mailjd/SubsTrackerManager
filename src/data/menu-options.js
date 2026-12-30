@@ -41,6 +41,18 @@ export const MENU_DEFAULTS = Object.freeze({
 const GROUPS = Object.freeze(Object.keys(MENU_DEFAULTS));
 const GROUP_SET = new Set(GROUPS);
 const LEGACY_CATEGORIES_KEY = 'categories';
+// v03.06.09 需求6：KV fallback 的使用人刪除線集合（D1 用 menu_options.strikethrough 欄）
+const STRIKETHROUGH_KV_KEY = 'menu_options_strikethrough_users_v1';
+
+async function getKvStrikethroughUsers(env) {
+  try {
+    const raw = await getKVJson(env, STRIKETHROUGH_KV_KEY);
+    return new Set(normalizeList(Array.isArray(raw) ? raw : []));
+  } catch { return new Set(); }
+}
+async function setKvStrikethroughUsers(env, names) {
+  await putKVJson(env, STRIKETHROUGH_KV_KEY, normalizeList([...names]));
+}
 
 function menuError(message, status) {
   const error = new Error(message);
@@ -205,17 +217,29 @@ async function getD1GroupValues(env, group) {
 export async function getMenuOptionItems(env) {
   if (!hasD1Binding(env)) {
     const menus = await getFallbackMenus(env);
+    const marked = await getKvStrikethroughUsers(env);
     return GROUPS.flatMap((group) => menus[group].map((value, index) => ({
-      group, value, sortOrder: index, updatedAt: null
+      group, value, sortOrder: index, updatedAt: null,
+      strikethrough: group === 'users' && marked.has(value)
     })));
   }
 
   await ensureD1MenusInitialized(env);
-  const rows = await env.SUBSCRIPTIONS_DB.prepare(`
-    SELECT group_key, value, sort_order, updated_at
-    FROM menu_options
-    ORDER BY sort_order ASC, rowid ASC
-  `).all();
+  let rows;
+  try {
+    rows = await env.SUBSCRIPTIONS_DB.prepare(`
+      SELECT group_key, value, sort_order, updated_at, strikethrough
+      FROM menu_options
+      ORDER BY sort_order ASC, rowid ASC
+    `).all();
+  } catch {
+    // 舊 DB 未跑 migration 0011：無刪除線欄時退回舊查詢（標記視為無）
+    rows = await env.SUBSCRIPTIONS_DB.prepare(`
+      SELECT group_key, value, sort_order, updated_at
+      FROM menu_options
+      ORDER BY sort_order ASC, rowid ASC
+    `).all();
+  }
   const byGroup = new Map(GROUPS.map((group) => [group, []]));
   const seen = new Set();
   for (const row of rows.results || []) {
@@ -230,10 +254,52 @@ export async function getMenuOptionItems(env) {
       group,
       value,
       sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
-      updatedAt: row.updated_at ? String(row.updated_at) : null
+      updatedAt: row.updated_at ? String(row.updated_at) : null,
+      strikethrough: group === 'users' && Number(row.strikethrough || 0) === 1
     });
   }
   return GROUPS.flatMap((group) => byGroup.get(group));
+}
+
+/** v03.06.09 需求6：被標記刪除線的使用人名單。 @param {any} env */
+export async function getStrikethroughUsers(env) {
+  const items = await getMenuOptionItems(env);
+  return items.filter((item) => item.group === 'users' && item.strikethrough).map((item) => item.value);
+}
+
+/**
+ * v03.06.09 需求6/7：標記/撤銷使用人刪除線。只更新該項（updated_at
+ * 只動該項）；不刪除選項、不級聯訂閱。人員不存在 → 404。
+ * @param {any} env @param {string} name @param {boolean} marked
+ */
+export async function setMenuOptionStrikethrough(env, name, marked) {
+  const item = cleanOption(name);
+  if (!item) throw menuError('使用人不能为空', 400);
+  if (!hasD1Binding(env)) {
+    const menus = await getFallbackMenus(env);
+    if (!menus.users.includes(item)) throw menuError('使用人不存在', 404);
+    const set = await getKvStrikethroughUsers(env);
+    if (marked) set.add(item); else set.delete(item);
+    await setKvStrikethroughUsers(env, set);
+    return [...set];
+  }
+  await ensureD1MenusInitialized(env);
+  const now = new Date().toISOString();
+  const result = await env.SUBSCRIPTIONS_DB.prepare(
+    'UPDATE menu_options SET strikethrough = ?, updated_at = ? WHERE group_key = ? AND value = ?'
+  ).bind(marked ? 1 : 0, now, 'users', item).run();
+  const changes = result && result.meta && typeof result.meta.changes === 'number' ? result.meta.changes : null;
+  if (changes === 0) throw menuError('使用人不存在', 404);
+  if (changes === null) {
+    const row = await env.SUBSCRIPTIONS_DB.prepare(
+      'SELECT value FROM menu_options WHERE group_key = ? AND value = ? LIMIT 1'
+    ).bind('users', item).first();
+    if (!row) throw menuError('使用人不存在', 404);
+  }
+  await env.SUBSCRIPTIONS_DB.prepare(
+    'UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?'
+  ).bind(now, 'users').run();
+  return getStrikethroughUsers(env);
 }
 
 /** @param {any} env @param {string} group @param {string} value */
@@ -285,6 +351,10 @@ export async function removeMenuOption(env, group, value) {
     const all = await getFallbackMenus(env);
     all[group] = all[group].filter((entry) => entry !== item);
     await putKVJson(env, LEGACY_KEY, all);
+    if (group === 'users') {
+      const set = await getKvStrikethroughUsers(env);
+      if (set.delete(item)) await setKvStrikethroughUsers(env, set);
+    }
     if (group === 'categories') await syncLegacyCategories(env, all.categories);
     return all;
   }
@@ -309,6 +379,7 @@ export async function resetMenuOptions(env, group = null) {
     const all = await getFallbackMenus(env);
     for (const key of targets) all[key] = [...MENU_DEFAULTS[key]];
     await putKVJson(env, LEGACY_KEY, all);
+    if (targets.includes('users')) await setKvStrikethroughUsers(env, []);
     if (targets.includes('categories')) await syncLegacyCategories(env, all.categories);
     return all;
   }
@@ -340,10 +411,16 @@ export async function resetMenuOptions(env, group = null) {
  * @param {any} env
  * @param {any} value
  */
-export async function setMenuOptions(env, value) {
+export async function setMenuOptions(env, value, options = {}) {
   const normalized = normalizeStored(value || {});
+  // v03.06.09 需求6：備份帶 strikethroughUsers 時精確還原（含空陣列）；
+  // 舊備份無此欄（undefined）保留現有標記與還原後使用人的交集，不誤清。
+  const markedOption = Array.isArray(options.strikethroughUsers)
+    ? new Set(normalizeList(options.strikethroughUsers)) : null;
   if (!hasD1Binding(env)) {
     await putKVJson(env, LEGACY_KEY, normalized);
+    const marked = markedOption || await getKvStrikethroughUsers(env);
+    await setKvStrikethroughUsers(env, normalized.users.filter((name) => marked.has(name)));
     await syncLegacyCategories(env, normalized.categories);
     return normalized;
   }
@@ -351,13 +428,33 @@ export async function setMenuOptions(env, value) {
   await ensureD1MenusInitialized(env);
   const db = env.SUBSCRIPTIONS_DB;
   const now = new Date().toISOString();
+  // v03.06.09 需求7：存活同名項保留原 created/updated 時間，不全組刷時間
+  let existingRows;
+  try {
+    existingRows = await db.prepare(
+      'SELECT group_key, value, created_at, updated_at, strikethrough FROM menu_options'
+    ).all();
+  } catch {
+    try {
+      existingRows = await db.prepare(
+        'SELECT group_key, value, created_at, updated_at FROM menu_options'
+      ).all();
+    } catch { existingRows = { results: [] }; }
+  }
+  const existingByKey = new Map((existingRows.results || []).map((row) => [
+    `${row.group_key}\u0000${row.value}`, row
+  ]));
   const statements = [];
   for (const group of GROUPS) {
     statements.push(db.prepare('DELETE FROM menu_options WHERE group_key = ?').bind(group));
     normalized[group].forEach((item, index) => {
-      statements.push(db.prepare(`INSERT INTO menu_options (group_key, value, sort_order, created_at, updated_at)
-                                  VALUES (?, ?, ?, ?, ?)`)
-        .bind(group, item, index, now, now));
+      const prev = existingByKey.get(`${group}\u0000${item}`);
+      const marked = group === 'users' && (markedOption
+        ? markedOption.has(item)
+        : Number(prev && prev.strikethrough || 0) === 1);
+      statements.push(db.prepare(`INSERT INTO menu_options (group_key, value, sort_order, created_at, updated_at, strikethrough)
+                                  VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(group, item, index, prev ? prev.created_at : now, prev ? prev.updated_at : now, marked ? 1 : 0));
     });
     statements.push(db.prepare(`INSERT INTO menu_option_groups (group_key, initialized_at, updated_at)
                                 VALUES (?, ?, ?)
@@ -392,6 +489,10 @@ export async function renameMenuOption(env, group, oldName, newName) {
     if (newValue !== oldValue) {
       all[group][index] = newValue;
       await putKVJson(env, LEGACY_KEY, all);
+      if (group === 'users') {
+        const set = await getKvStrikethroughUsers(env);
+        if (set.delete(oldValue)) { set.add(newValue); await setKvStrikethroughUsers(env, set); }
+      }
     }
     if (group === 'categories') await syncLegacyCategories(env, all.categories);
     return all;
@@ -422,7 +523,8 @@ export async function renameMenuOption(env, group, oldName, newName) {
 
 /**
  * 基礎資料庫排序：values 必須恰為該組現有值的排列（不多不少、不重複），
- * 否則以 400 拒絕且不寫入。批次更新 sort_order 與 updated_at。
+ * 否則以 400 拒絕且不寫入。只更新 sort_order——v03.06.09 需求7：
+ * 排序不刷新每項最後修改時間（舊版全組刷時間）。
  * @param {any} env @param {string} group @param {string[]} values
  */
 export async function reorderMenuOptions(env, group, values) {
@@ -453,8 +555,8 @@ export async function reorderMenuOptions(env, group, values) {
   validatePermutation(await getD1GroupValues(env, group));
   const now = new Date().toISOString();
   const statements = next.map((value, index) => db.prepare(
-    'UPDATE menu_options SET sort_order = ?, updated_at = ? WHERE group_key = ? AND value = ?'
-  ).bind(index, now, group, value));
+    'UPDATE menu_options SET sort_order = ? WHERE group_key = ? AND value = ?'
+  ).bind(index, group, value));
   statements.push(db.prepare('UPDATE menu_option_groups SET updated_at = ? WHERE group_key = ?').bind(now, group));
   await db.batch(statements);
   const menus = await getD1Menus(env);
@@ -541,6 +643,14 @@ export async function batchEditMenuOptions(env, group, changes) {
       const all = await getFallbackMenus(env);
       all[group] = finalList;
       await putKVJson(env, LEGACY_KEY, all);
+      if (group === 'users') {
+        const set = await getKvStrikethroughUsers(env);
+        let dirty = false;
+        for (const c of active) {
+          if (set.delete(c.oldName)) { dirty = true; if (c.newName) set.add(c.newName); }
+        }
+        if (dirty) await setKvStrikethroughUsers(env, set);
+      }
       if (group === 'categories') await syncLegacyCategories(env, all.categories);
       active.forEach((c) => applied.push({ ...c, action: c.newName ? 'rename' : 'delete' }));
       return { menus: all, applied, failures };
@@ -640,10 +750,14 @@ export function diffMenuImport(current, incoming, overwrite = false) {
 }
 
 /** 對比預覽（不寫入）。 @param {any} env @param {any} input @param {boolean} overwrite */
-export async function previewMenuImport(env, input, overwrite = false) {
+export async function previewMenuImport(env, input, overwrite = false, strikethroughUsers) {
   const incoming = normalizeMenuImport(input);
   const current = await getMenuOptions(env);
-  return diffMenuImport(current, incoming, overwrite);
+  const diff = diffMenuImport(current, incoming, overwrite);
+  if (Array.isArray(strikethroughUsers)) {
+    diff.strikethroughUsers = normalizeList(strikethroughUsers);
+  }
+  return diff;
 }
 
 /**
@@ -651,10 +765,12 @@ export async function previewMenuImport(env, input, overwrite = false) {
  * 不覆蓋＝只新增不存在、相同跳過、絕不刪除；新項按導入順序追加在該組末尾。
  * 覆蓋＝導入檔包含的組別整組取代為導入內容與順序（同名更新排序，
  * 導入檔未包含的既有選項會被刪除）；導入檔沒有的組別不受影響。
- * @param {any} env @param {any} input @param {{overwrite?: boolean}} options
+ * @param {any} env @param {any} input @param {{overwrite?: boolean, strikethroughUsers?: string[]}} options
  */
 export async function importMenuOptions(env, input, options = {}) {
   const overwrite = options.overwrite === true;
+  const markedOption = Array.isArray(options.strikethroughUsers)
+    ? new Set(normalizeList(options.strikethroughUsers)) : null;
   const incoming = normalizeMenuImport(input);
   const current = await getMenuOptions(env);
   const diff = diffMenuImport(current, incoming, overwrite);
@@ -669,6 +785,12 @@ export async function importMenuOptions(env, input, options = {}) {
 
   if (!hasD1Binding(env)) {
     await putKVJson(env, LEGACY_KEY, next);
+    if (markedOption) {
+      const currentMarked = await getKvStrikethroughUsers(env);
+      // 覆蓋導入：標記以導入檔為準；不覆蓋：與現有標記取聯集
+      const merged = overwrite ? markedOption : new Set([...currentMarked, ...markedOption]);
+      await setKvStrikethroughUsers(env, next.users.filter((name) => merged.has(name)));
+    }
     if (incoming.presentGroups.includes('categories')) await syncLegacyCategories(env, next.categories);
     return { diff, menus: next };
   }
@@ -677,13 +799,33 @@ export async function importMenuOptions(env, input, options = {}) {
   const db = env.SUBSCRIPTIONS_DB;
   const now = new Date().toISOString();
   const statements = [];
+  let existingRows;
+  try {
+    existingRows = await db.prepare(
+      'SELECT group_key, value, created_at, updated_at, strikethrough FROM menu_options'
+    ).all();
+  } catch {
+    try {
+      existingRows = await db.prepare(
+        'SELECT group_key, value, created_at, updated_at FROM menu_options'
+      ).all();
+    } catch { existingRows = { results: [] }; }
+  }
+  const existingByKey = new Map((existingRows.results || []).map((row) => [
+    `${row.group_key}\u0000${row.value}`, row
+  ]));
   for (const group of incoming.presentGroups) {
     if (overwrite) {
       statements.push(db.prepare('DELETE FROM menu_options WHERE group_key = ?').bind(group));
       next[group].forEach((value, index) => {
-        statements.push(db.prepare(`INSERT INTO menu_options (group_key, value, sort_order, created_at, updated_at)
-                                    VALUES (?, ?, ?, ?, ?)`)
-          .bind(group, value, index, now, now));
+        // v03.06.09 需求7：存活同名項保留原時間；刪除線以導入檔為準（有帶時）
+        const prev = existingByKey.get(`${group}\u0000${value}`);
+        const marked = group === 'users' && (markedOption
+          ? markedOption.has(value)
+          : Number(prev && prev.strikethrough || 0) === 1);
+        statements.push(db.prepare(`INSERT INTO menu_options (group_key, value, sort_order, created_at, updated_at, strikethrough)
+                                    VALUES (?, ?, ?, ?, ?, ?)`)
+          .bind(group, value, index, prev ? prev.created_at : now, prev ? prev.updated_at : now, marked ? 1 : 0));
       });
     } else {
       const maxRow = await db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM menu_options WHERE group_key = ?').bind(group).first();
@@ -700,6 +842,15 @@ export async function importMenuOptions(env, input, options = {}) {
       .bind(group, now, now));
   }
   if (statements.length) await db.batch(statements);
+  if (markedOption && !overwrite) {
+    // 不覆蓋導入帶刪除線名單：與現有標記取聯集（只標存在的用用者）
+    const names = [...markedOption];
+    if (names.length) {
+      await db.batch(names.map((name) => db.prepare(
+        'UPDATE menu_options SET strikethrough = 1 WHERE group_key = ? AND value = ?'
+      ).bind('users', name)));
+    }
+  }
   const menus = await getD1Menus(env);
   if (incoming.presentGroups.includes('categories')) await syncLegacyCategories(env, menus.categories);
   return { diff, menus };

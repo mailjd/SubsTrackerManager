@@ -5,7 +5,9 @@
  * GET /api/subscription-ledger?q=&type=&name=&account=&from=&to=&sort=&page=&pageSize=
  *   → { success, items, total, page, pageSize, totalPages, totals }
  * GET /api/subscription-ledger/export（或 ?format=csv）→ CSV 下載（同篩選）
- * 非 GET → 405：帳本只增不改，寫入只經回填/還原等內部路徑，不開放 API 寫入。
+ * v03.06.09 需求8：PUT /api/subscription-ledger/:id、DELETE 同路徑
+ * 僅 SuperAdmin（未解鎖 403）可編輯/刪除錯誤記錄；Admin 只讀。
+ * 其餘非 GET → 405。
  *
  * 本 handler 在 JWT 門禁之後分發（見 router.js），不另做鑑權。
  */
@@ -13,8 +15,12 @@ import {
   listLedger,
   exportLedger,
   isValidLedgerDate,
-  LEDGER_SORTS
+  LEDGER_SORTS,
+  updateLedgerEntry,
+  deleteLedgerEntry
 } from '../../data/subscription-ledger.repo.js';
+import { isSuperAdminUnlocked } from '../../core/superadmin.js';
+import { getConfig } from '../../data/config.js';
 
 /** @param {any} data @param {number} [status] */
 function json(data, status = 200) {
@@ -124,18 +130,45 @@ function parseLedgerParams(url) {
 /**
  * @param {Request} request
  * @param {any} env
- * @param {string} [path] router 傳入的 /subscription-ledger 或 /subscription-ledger/export
+ * @param {string} [path] router 傳入的路徑
+ * @param {any} [config]
  */
-export async function handleSubscriptionLedger(request, env, path) {
+export async function handleSubscriptionLedger(request, env, path, config) {
   const url = new URL(request.url);
   const routePath = path || url.pathname.replace(/^\/api/, '');
 
+  // v03.06.09 需求8：SuperAdmin 編輯/刪除單條帳本記錄
+  const itemMatch = routePath.match(/^\/subscription-ledger\/(?!export\/?$)([^/]+)\/?$/);
+  if (itemMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+    const cfg = config || await getConfig(env);
+    if (!(await isSuperAdminUnlocked(request, cfg))) {
+      return json({ success: false, message: '訂閱歷史只允許 SuperAdmin 編輯/刪除，Admin 為只讀模式，請先進入 SuperAdmin mode' }, 403);
+    }
+    const id = decodeURIComponent(itemMatch[1]);
+    try {
+      if (request.method === 'DELETE') {
+        const deleted = await deleteLedgerEntry(env, id);
+        if (!deleted) return json({ success: false, message: '訂閱歷史記錄不存在' }, 404);
+        return json({ success: true, deleted: true, id });
+      }
+      let body;
+      try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+      const item = await updateLedgerEntry(env, id, body || {});
+      return json({ success: true, item });
+    } catch (error) {
+      return json(
+        { success: false, message: error && error.message ? error.message : '訂閱歷史更新失敗' },
+        (error && error.status) || 500
+      );
+    }
+  }
+
   if (request.method !== 'GET') {
     return new Response(
-      JSON.stringify({ success: false, message: '訂閱帳本為唯讀，不支援此方法' }),
+      JSON.stringify({ success: false, message: '訂閱帳本不支援此方法' }),
       {
         status: 405,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', Allow: 'GET' }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', Allow: 'GET, PUT, DELETE' }
       }
     );
   }

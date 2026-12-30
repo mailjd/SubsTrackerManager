@@ -22,7 +22,8 @@ import * as notifyLogsRepo from '../../data/notification-logs.repo.js';
 import * as schedLogsRepo from '../../data/scheduler-logs.repo.js';
 import * as subscriptionsRepo from '../../data/subscriptions.repo.js';
 import { getCategories, addCategory } from '../../data/categories.js';
-import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions } from '../../data/menu-options.js';
+import { getMenuOptions, getMenuOptionItems, addMenuOption, removeMenuOption, renameMenuOption, reorderMenuOptions, resetMenuOptions, isValidMenuGroup, previewMenuImport, importMenuOptions, batchEditMenuOptions, setMenuOptionStrikethrough, getStrikethroughUsers } from '../../data/menu-options.js';
+import { getConfig } from '../../data/config.js';
 import { getNextFireTime } from '../../services/notify/reminder-engine.js';
 
 import { VERSION, TABLE_EDIT_PROTOCOL } from '../../version.js';
@@ -180,7 +181,14 @@ export async function handleExtraRoutes(request, env, path) {
     if (!body || !Array.isArray(body.keys) || !body.keys.length) {
       return json({ success: false, message: 'keys 必须为非空数组' }, 400);
     }
-    const result = await notifyLogsRepo.deleteByKeys(env, body.keys);
+    // v03.06.09 需求2：拆分行刪除需名稱映射回寫其餘塊的歸屬
+    let nameById = {};
+    try {
+      for (const sub of await subscriptionsRepo.listAll(env) || []) {
+        if (sub && sub.id) nameById[String(sub.id)] = String(sub.name || sub.id);
+      }
+    } catch { nameById = {}; }
+    const result = await notifyLogsRepo.deleteByKeys(env, body.keys, nameById);
     return json({ success: true, ...result });
   }
 
@@ -208,7 +216,7 @@ export async function handleExtraRoutes(request, env, path) {
   // menus 保持舊形狀相容既有下拉；items 為基礎資料庫用的攤平明細（含排序與最後修改時間）。
   if (path === '/menu-options') {
     if (method === 'GET') {
-      return json({ success: true, menus: await getMenuOptions(env), items: await getMenuOptionItems(env) });
+      return json({ success: true, menus: await getMenuOptions(env), items: await getMenuOptionItems(env), strikethroughUsers: await getStrikethroughUsers(env) });
     }
     if (method === 'POST' || method === 'DELETE') {
       let body;
@@ -225,6 +233,22 @@ export async function handleExtraRoutes(request, env, path) {
       } catch (error) {
         return json({ success: false, message: error && error.message ? error.message : '菜单更新失败' }, (error && error.status) || 400);
       }
+    }
+  }
+
+  // v03.06.09 需求6：使用人刪除線標記/撤銷（只標記不刪除選項，
+  // 新增訂閱下拉不加載被標記人員；訂閱數據不級聯）。
+  if (path === '/menu-options/strikethrough' && method === 'POST') {
+    let body;
+    try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
+    const name = String((body && body.name) || '').trim();
+    if (!name) return json({ success: false, message: '使用人不能为空' }, 400);
+    if (typeof (body && body.marked) !== 'boolean') return json({ success: false, message: 'marked 必须为布尔值' }, 400);
+    try {
+      await setMenuOptionStrikethrough(env, name, body.marked);
+      return json({ success: true, menus: await getMenuOptions(env), items: await getMenuOptionItems(env), strikethroughUsers: await getStrikethroughUsers(env) });
+    } catch (error) {
+      return json({ success: false, message: error && error.message ? error.message : '標記失敗' }, (error && error.status) || 400);
     }
   }
 
@@ -284,7 +308,7 @@ export async function handleExtraRoutes(request, env, path) {
     let body;
     try { body = await request.json(); } catch { return json({ success: false, message: '请求体不是合法 JSON' }, 400); }
     try {
-      const diff = await previewMenuImport(env, body && body.menus, body?.overwrite === true);
+      const diff = await previewMenuImport(env, body && body.menus, body?.overwrite === true, body && body.strikethroughUsers);
       return json({ success: true, diff });
     } catch (error) {
       return json({ success: false, message: error && error.message ? error.message : '导入对比失败' }, (error && error.status) || 400);
@@ -299,7 +323,7 @@ export async function handleExtraRoutes(request, env, path) {
       return json({ success: false, message: '覆盖导入需要再次确认：导入文件包含的组别将整组取代，未包含的既有选项会被删除' }, 400);
     }
     try {
-      const { diff, menus } = await importMenuOptions(env, body && body.menus, { overwrite });
+      const { diff, menus } = await importMenuOptions(env, body && body.menus, { overwrite, strikethroughUsers: body && body.strikethroughUsers });
       return json({ success: true, diff, menus, items: await getMenuOptionItems(env) });
     } catch (error) {
       return json({ success: false, message: error && error.message ? error.message : '导入失败' }, (error && error.status) || 400);
@@ -448,9 +472,16 @@ async function handleNotifyLogsList(request, env) {
     console.warn('[notify-logs] 讀取訂閱名稱映射跳過:', error?.message || error);
     nameById = {};
   }
-  const logs = await notifyLogsRepo.query(env, filter);
-  const stats = await notifyLogsRepo.queryStats(env, filter, nameById);
-  return json({ success: true, logs, stats });
+  // v03.06.09 需求1：列表+統計單次掃描；需求4：渠道篩選只列系統設置
+  // 已啟用渠道（歷史舊記錄未啟用渠道仍在「全部」下可查，統計照常顯示）。
+  const [{ logs, stats }, config] = await Promise.all([
+    notifyLogsRepo.queryWithStats(env, filter, nameById),
+    getConfig(env).catch(() => null)
+  ]);
+  const enabledChannels = Array.isArray(config && config.ENABLED_NOTIFIERS)
+    ? config.ENABLED_NOTIFIERS.map((name) => String(name))
+    : [];
+  return json({ success: true, logs, stats, enabledChannels });
 }
 
 /**

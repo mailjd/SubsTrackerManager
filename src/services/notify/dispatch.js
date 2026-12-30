@@ -42,6 +42,9 @@ export const ALL_CHANNELS = {
  * @property {any} [env] 若提供，会同时把每条结果写入 notify_log
  * @property {string} [subId] 关联的订阅 ID（写日志用）
  * @property {string} [ruleId] 触发的提醒规则 ID（写日志用）
+ * @property {Array<{subId: string, ruleId?: string|null, title?: string, content?: string}>} [logEntries]
+ *   v03.06.09 需求2：聚合發送仍是一條訊息，但通知日誌逐工具寫入
+ *   （每工具一條、各自正文塊）；未提供時沿用 subId/ruleId 單條。
  * @property {Object} [metadata] 附加给 channel.send 的 metadata
  * @property {string} [logPrefix] console 日志前缀
  */
@@ -109,22 +112,27 @@ export async function dispatch(payload, config, options = {}) {
       console.log(`${prefix} ${r.channel} 发送失败: ${r.error}`);
     }
 
-    // 写通知日志（带 env 时）
-    if (options.env && options.subId) {
-      try {
-        await writeLog(options.env, {
-          subId: options.subId,
-          ruleId: options.ruleId || null,
-          channel: r.channel,
-          status: r.success ? 'success' : 'failed',
-          title: payload.title,
-          content: payload.content,
-          error: r.error,
-          raw: r.raw
-        });
-      } catch (err) {
-        console.warn(`${prefix} 写通知日志失败:`, err);
-      }
+    // 写通知日志（带 env 时）；聚合通知逐工具各寫一條（需求2）
+    if (options.env && (options.subId || (Array.isArray(options.logEntries) && options.logEntries.length))) {
+      const entries = Array.isArray(options.logEntries) && options.logEntries.length
+        ? options.logEntries
+        : [{ subId: options.subId, ruleId: options.ruleId || null, title: payload.title, content: payload.content }];
+      await Promise.all(entries.map(async (entry) => {
+        try {
+          await writeLog(options.env, {
+            subId: entry.subId,
+            ruleId: entry.ruleId || null,
+            channel: r.channel,
+            status: r.success ? 'success' : 'failed',
+            title: entry.title || payload.title,
+            content: entry.content || payload.content,
+            error: r.error,
+            raw: r.raw
+          });
+        } catch (err) {
+          console.warn(`${prefix} 写通知日志失败:`, err);
+        }
+      }));
     }
   }
 

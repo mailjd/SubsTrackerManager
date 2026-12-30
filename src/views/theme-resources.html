@@ -52,6 +52,25 @@
   }
   /* 分頁列所在卡片若 overflow:hidden 會成為捲動容器使 sticky 失效，宿主改 visible。 */
   .sticky-pagination-host { overflow: visible !important; }
+  /* === v03.06.09 需求13：分頁列+橫向滑動條一起常駐 ===
+     橫滑條 proxy 與分頁列同為 sticky bottom 吸附（滑條在分頁列上方緊貼），
+     滾動中途同框可見、可操作、與表格橫向捲動雙向同步；內容短過一屏時
+     兩者在表格下方自然位置，不浮空。z-index 低於分頁列(40)/頂欄(60)/modal(50+)。 */
+  .table-sticky-bar {
+    position: sticky; bottom: 0; z-index: 39;
+    background: #ffffff;
+    border-top: 1px solid #e5e7eb;
+    box-shadow: 0 -6px 16px rgba(15, 23, 42, .08);
+  }
+  .table-sticky-bar .table-hscroll-proxy {
+    overflow-x: auto; overflow-y: hidden; height: 16px;
+  }
+  .table-sticky-bar .table-hscroll-spacer { height: 1px; }
+  html.dark .table-sticky-bar {
+    background: var(--dark-bg-secondary) !important;
+    border-color: var(--dark-border) !important;
+    box-shadow: 0 -6px 16px rgba(0, 0, 0, .45);
+  }
   html.dark .sticky-pagination {
     background: var(--dark-bg-secondary) !important;
     border-color: var(--dark-border) !important;
@@ -469,6 +488,158 @@
   html.dark .uth-filter-tools button, html.dark .uth-filter-cancel { background:#1f2937; border-color:#475569; color:#e5e7eb; }
 </style>
 <script>
+  /* === v03.06.09 需求13：表格分頁列+橫向滑動條一起常駐 ===
+     每張主表在捲動容器後插入 sticky 橫滑條 proxy：bottom 偏移 = 分頁列
+     高度（無分頁列為 0），與分頁列同框吸附瀏覽器底部；拖滑條表格橫移、
+     表格橫移滑條跟住（雙向同步）。表格離開視窗時隱藏滑條不遮其他內容；
+     無橫向溢出時不顯示。內容短時滑條+分頁列在表格下方自然跟隨。 */
+  window.initStickyTableBars = function () {
+    var configs = [
+      { scroll: '#subscriptionsOriginalView .overflow-x-auto', host: '#subscriptionsOriginalView', pagination: '#subscriptionPagination', insertAfterHost: true },
+      { scroll: '.subscription-excel-scroll', host: '#subscriptionsTableView', pagination: '#subscriptionPagination', insertAfterHost: true },
+      { scroll: '#basicMenuTable', host: '#basicMenuTable', pagination: null, insertAfterHost: true, scrollParent: true },
+      { scroll: '#accountsTable', host: '#accountsTable', pagination: '#accountsTable', paginationInHost: true, scrollParent: true },
+      { scroll: '#historyTable', host: '#historyTable', pagination: '#historyTable', paginationInHost: true, scrollParent: true },
+      { scroll: '#notifyLogsTable', host: '#notifyLogsTable', pagination: null, insertAfterHost: true, scrollParent: true }
+    ];
+    configs.forEach(function (cfg) {
+      var tableOrScroll = document.querySelector(cfg.scroll);
+      if (!tableOrScroll) return;
+      var scrollEl = cfg.scrollParent ? tableOrScroll.parentElement : tableOrScroll;
+      if (!scrollEl || scrollEl.dataset.stickyBarReady === '1') return;
+      scrollEl.dataset.stickyBarReady = '1';
+      var host = cfg.insertAfterHost
+        ? (document.querySelector(cfg.host) || scrollEl)
+        : scrollEl;
+      if (cfg.scrollParent && cfg.insertAfterHost) {
+        // 宿主卡片 = 捲動容器外層（overflow-hidden 會使 sticky 失效，滑條放卡片外）
+        host = scrollEl.parentElement || scrollEl;
+      }
+      var pagination = null;
+      if (cfg.paginationInHost) {
+        var hostCard = scrollEl.closest('.sticky-pagination-host') || scrollEl.parentElement;
+        pagination = hostCard ? hostCard.querySelector('.sticky-pagination') : null;
+      } else if (cfg.pagination) {
+        pagination = document.querySelector(cfg.pagination);
+      }
+
+      var bar = document.createElement('div');
+      bar.className = 'table-sticky-bar';
+      bar.dataset.stickyBarFor = cfg.scroll;
+      var proxy = document.createElement('div');
+      proxy.className = 'table-hscroll-proxy';
+      proxy.setAttribute('aria-label', '表格橫向捲動');
+      var spacer = document.createElement('div');
+      spacer.className = 'table-hscroll-spacer';
+      proxy.appendChild(spacer);
+      bar.appendChild(proxy);
+
+      if (cfg.paginationInHost && pagination && pagination.parentElement) {
+        pagination.parentElement.insertBefore(bar, pagination);
+      } else if (host.parentElement) {
+        host.parentElement.insertBefore(bar, host.nextSibling);
+      }
+
+      var syncing = false;
+      function syncFrom(source, target) {
+        if (syncing) return;
+        if (Math.abs(target.scrollLeft - source.scrollLeft) < 1) return;
+        syncing = true;
+        target.scrollLeft = source.scrollLeft;
+        requestAnimationFrame(function () { syncing = false; });
+      }
+      proxy.addEventListener('scroll', function () { syncFrom(proxy, scrollEl); });
+      scrollEl.addEventListener('scroll', function () { syncFrom(scrollEl, proxy); });
+
+      function refresh() {
+        var overflow = scrollEl.scrollWidth > scrollEl.clientWidth + 1;
+        bar.style.display = overflow ? '' : 'none';
+        // 補齊 proxy 與捲動容器寬度差，使兩邊最大 scrollLeft 對齊
+        spacer.style.width = (scrollEl.scrollWidth
+          + Math.max(0, proxy.clientWidth - scrollEl.clientWidth)) + 'px';
+        var paginationHeight = pagination && pagination.offsetParent !== null
+          ? pagination.offsetHeight : 0;
+        bar.style.bottom = paginationHeight + 'px';
+        if (Math.abs(proxy.scrollLeft - scrollEl.scrollLeft) >= 1) {
+          proxy.scrollLeft = scrollEl.scrollLeft;
+        }
+      }
+      refresh();
+      if (window.ResizeObserver) {
+        var ro = new ResizeObserver(refresh);
+        ro.observe(scrollEl);
+        var table = scrollEl.querySelector('table') || tableOrScroll;
+        if (table && table !== scrollEl) ro.observe(table);
+        if (pagination) ro.observe(pagination);
+      }
+      window.addEventListener('resize', refresh);
+      // 表格離開視窗（或模式切換隱藏）時不讓滑條浮在其他內容上
+      if (window.IntersectionObserver) {
+        var io = new IntersectionObserver(function (entries) {
+          var visible = entries.some(function (entry) { return entry.isIntersecting; });
+          bar.style.visibility = visible ? '' : 'hidden';
+          if (visible) refresh();
+        }, { threshold: 0 });
+        io.observe(host === scrollEl ? scrollEl : host);
+      }
+      // 資料載入/模式切換後尺寸變化兜底刷新
+      [300, 1000, 2500].forEach(function (ms) { setTimeout(refresh, ms); });
+      document.addEventListener('click', function () { setTimeout(refresh, 50); });
+    });
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    window.initStickyTableBars();
+  });
+
+  /* === v03.06.09 需求12：共用長按拖動勾選 ===
+     以第一個勾選框切換後狀態為準，拖過的列全部設為該狀態；
+     mousedown 已套用，抑制隨後 click/change 二次翻轉（鍵盤操作不受影響）。
+     帳號庫、訂閱記錄原始/表格模式共用，避免三處重複實作。 */
+  window.createDragCheckboxSelect = function (opts) {
+    opts = opts || {};
+    var drag = null;
+    var suppressClickUntil = 0;
+    function checkboxFromEvent(e) {
+      var cb = e.target.closest ? e.target.closest(opts.checkboxSelector) : null;
+      if (cb) return cb;
+      if (opts.cellSelector && e.target.closest) {
+        var cell = e.target.closest(opts.cellSelector);
+        if (cell) return cell.querySelector('input[type="checkbox"]');
+      }
+      return null;
+    }
+    function apply(cb) {
+      if (!drag || !cb || cb.disabled) return;
+      var key = opts.getKey(cb);
+      if (!key) return;
+      opts.apply(key, drag.checked);
+    }
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      if (opts.enabled && !opts.enabled()) return;
+      var cb = e.target.closest ? e.target.closest(opts.checkboxSelector) : null;
+      if (!cb || cb.disabled) return;
+      var key = opts.getKey(cb);
+      if (!key) return;
+      drag = { checked: !opts.isSelected(key) };
+      document.body.style.userSelect = 'none';
+      apply(cb);
+    });
+    document.addEventListener('mouseover', function (e) {
+      if (!drag || !(e.buttons & 1)) return;
+      apply(checkboxFromEvent(e));
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag) return;
+      drag = null;
+      document.body.style.userSelect = '';
+      suppressClickUntil = Date.now() + 350;
+    });
+    return {
+      isSuppressingClick: function () { return Date.now() < suppressClickUntil; }
+    };
+  };
+
   /* === v03.06.07 需求2：統一表頭引擎 ===
      與訂閱記錄表頭一致：拖動重排欄位、雙擊表頭排序、表頭箭頭下拉
      （升序/降序/清除排序 + 多值篩選：搜尋/全選/全不選/清除/套用）、

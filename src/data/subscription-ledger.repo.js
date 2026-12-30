@@ -602,3 +602,102 @@ export async function restoreLedger(env, entries) {
   const imported = await insertEntries(env.SUBSCRIPTIONS_DB, normalized);
   return { imported, skipped: invalid + (normalized.length - imported) };
 }
+
+/**
+ * v03.06.09 需求8：SuperAdmin 編輯/刪除錯誤帳本記錄（handler 做門禁）。
+ * 可編輯欄位白名單（名稱/類型/分類/會員級別/點數/帳號/序號/使用人/
+ * 金額/幣種/週期/開始/到期/發生日期/事件/來源/備註）；id 與
+ * idempotency_key 不變——備份還原 INSERT OR IGNORE 不會把舊值寫回來
+ * 覆蓋修正，Dashboard 統計讀帳本自動跟隨。不動訂閱記錄本身。
+ * 備註存 metadata.note（與回填/儀表板 recentPayments 口徑一致）。
+ */
+export const LEDGER_EDITABLE_FIELDS = [
+  'name', 'customType', 'category', 'memberLevel', 'points', 'account',
+  'accountSerial', 'user', 'amount', 'currency', 'periodValue',
+  'periodUnit', 'startDate', 'expiryDate', 'occurredAt', 'eventType',
+  'source', 'note'
+];
+
+function ledgerEditError(message, status) {
+  const error = /** @type {any} */ (new Error(message));
+  error.status = status;
+  return error;
+}
+
+/** @param {any} env @param {string} id */
+export async function getLedgerEntry(env, id) {
+  if (!hasD1Binding(env)) return null;
+  await ensureD1Schema(env);
+  const row = await env.SUBSCRIPTIONS_DB.prepare(
+    `SELECT ${LEDGER_COLUMNS.join(', ')} FROM subscription_ledger WHERE id = ?`
+  ).bind(String(id || '')).first();
+  return row ? mapRow(row) : null;
+}
+
+/**
+ * @param {any} env @param {string} id @param {any} patch 白名單欄位子集
+ * @returns {Promise<any>} 更新後條目
+ */
+export async function updateLedgerEntry(env, id, patch) {
+  if (!hasD1Binding(env)) throw ledgerEditError('D1 数据库未绑定', 503);
+  const current = await getLedgerEntry(env, id);
+  if (!current) throw ledgerEditError('訂閱歷史記錄不存在', 404);
+  const input = patch && typeof patch === 'object' ? patch : {};
+  const next = { ...current };
+  for (const field of LEDGER_EDITABLE_FIELDS) {
+    if (field === 'note') continue;
+    if (Object.prototype.hasOwnProperty.call(input, field)) next[field] = input[field];
+  }
+  next.name = toText(next.name);
+  if (!next.name) throw ledgerEditError('訂閱名稱不能为空', 400);
+  next.occurredAt = toText(next.occurredAt);
+  if (!isValidLedgerDate(next.occurredAt)) throw ledgerEditError('日期格式錯誤，應為 YYYY-MM-DD', 400);
+  for (const field of ['startDate', 'expiryDate']) {
+    next[field] = toText(next[field]) || null;
+    if (next[field] && !isValidLedgerDate(next[field])) {
+      throw ledgerEditError(`${field} 日期格式錯誤，應為 YYYY-MM-DD`, 400);
+    }
+  }
+  for (const field of ['amount', 'points', 'periodValue']) {
+    if (next[field] === '' || next[field] === null || next[field] === undefined) next[field] = null;
+    else if (!Number.isFinite(Number(next[field]))) throw ledgerEditError(`${field} 必須是數字`, 400);
+    else next[field] = Number(next[field]);
+  }
+  for (const field of ['customType', 'category', 'memberLevel', 'account', 'accountSerial', 'user', 'periodUnit', 'eventType', 'source']) {
+    next[field] = toText(next[field]);
+  }
+  next.currency = toText(next.currency) || 'CNY';
+  const metadata = { ...(current.metadata && typeof current.metadata === 'object' ? current.metadata : {}) };
+  if (Object.prototype.hasOwnProperty.call(input, 'note')) {
+    const note = toText(input.note);
+    if (note) metadata.note = note; else delete metadata.note;
+  }
+  metadata.editedAt = new Date().toISOString();
+  await env.SUBSCRIPTIONS_DB.prepare(
+    `UPDATE subscription_ledger SET name = ?, custom_type = ?, category = ?,
+     member_level = ?, points = ?, account = ?, account_serial = ?,
+     user_name = ?, amount = ?, currency = ?, period_value = ?,
+     period_unit = ?, start_date = ?, expiry_date = ?, occurred_at = ?,
+     event_type = ?, source = ?, metadata_json = ? WHERE id = ?`
+  ).bind(
+    next.name, next.customType, next.category, next.memberLevel, next.points,
+    next.account, next.accountSerial, next.user, next.amount, next.currency,
+    next.periodValue, next.periodUnit, next.startDate, next.expiryDate,
+    next.occurredAt, next.eventType, next.source,
+    JSON.stringify(metadata), current.id
+  ).run();
+  return getLedgerEntry(env, current.id);
+}
+
+/** @param {any} env @param {string} id @returns {Promise<boolean>} 是否刪到 */
+export async function deleteLedgerEntry(env, id) {
+  if (!hasD1Binding(env)) throw ledgerEditError('D1 数据库未绑定', 503);
+  await ensureD1Schema(env);
+  const result = await env.SUBSCRIPTIONS_DB.prepare(
+    'DELETE FROM subscription_ledger WHERE id = ?'
+  ).bind(String(id || '')).run();
+  const changes = result && result.meta && typeof result.meta.changes === 'number'
+    ? result.meta.changes : null;
+  if (changes !== null) return changes > 0;
+  return !(await getLedgerEntry(env, id));
+}

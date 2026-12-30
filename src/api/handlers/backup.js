@@ -14,7 +14,7 @@ import { getConfig, setConfig } from '../../data/config.js';
 import * as subRepo from '../../data/subscriptions.repo.js';
 import * as remindersRepo from '../../data/reminders.repo.js';
 import { getCategories } from '../../data/categories.js';
-import { getMenuOptions, setMenuOptions } from '../../data/menu-options.js';
+import { getMenuOptions, setMenuOptions , getStrikethroughUsers } from '../../data/menu-options.js';
 import { putKVJson } from '../../data/kv.js';
 import { SECRET_FIELDS } from './config.js';
 import { VERSION } from './extras.js';
@@ -96,6 +96,7 @@ export async function handleExportBackup(request, env) {
     const config = await getConfig(env);
     const categories = await getCategories(env);
     const menuOptions = await getMenuOptions(env);
+    const menuStrikethroughUsers = await getStrikethroughUsers(env);
     const subscriptions = await subRepo.listAll(env);
 
     /** @type {Record<string, any[]>} */
@@ -173,6 +174,7 @@ export async function handleExportBackup(request, env) {
       config: buildExportConfig(config, includeSecrets),
       categories,
       menuOptions,
+      menuStrikethroughUsers,
       subscriptions: cleanSubs,
       accounts: cleanAccounts,
       accountPasswordCategories,
@@ -503,7 +505,9 @@ export async function handleImportBackup(request, env) {
     // 可配置菜单（v4+）。旧备份缺少该字段时保留当前菜单。
     if (backup.menuOptions && typeof backup.menuOptions === 'object') {
       if (mode === 'replace') {
-        await setMenuOptions(env, backup.menuOptions);
+        await setMenuOptions(env, backup.menuOptions, {
+          strikethroughUsers: Array.isArray(backup.menuStrikethroughUsers) ? backup.menuStrikethroughUsers : undefined
+        });
       } else {
         const currentMenus = await getMenuOptions(env);
         const mergedMenus = {};
@@ -514,7 +518,11 @@ export async function handleImportBackup(request, env) {
           const incomingList = Array.isArray(backup.menuOptions[key]) ? backup.menuOptions[key] : [];
           mergedMenus[key] = [...new Set([...currentList, ...incomingList].map((item) => String(item || '').trim()).filter(Boolean))];
         }
-        await setMenuOptions(env, mergedMenus);
+        // 合併模式：標記取現有與備份聯集（setMenuOptions 精確套用傳入名單）
+        const mergedMarked = Array.isArray(backup.menuStrikethroughUsers)
+          ? [...new Set([...await getStrikethroughUsers(env), ...backup.menuStrikethroughUsers])]
+          : undefined;
+        await setMenuOptions(env, mergedMenus, { strikethroughUsers: mergedMarked });
       }
     }
 

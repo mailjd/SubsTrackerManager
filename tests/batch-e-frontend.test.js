@@ -55,7 +55,7 @@ describe('Batch E 訂閱歷史頁結構', () => {
     expect(html).toContain('<title>訂閱歷史 - 订阅管理系统</title>');
     expect(html).toContain('累計歷史與訂閱記錄分開保存');
     expect(html).toContain('舊付款記錄已回填');
-    expect(html).toContain('本頁唯讀');
+    expect(html).toContain('Admin 只讀，SuperAdmin 可編輯/刪除錯誤記錄');
     expect(html).toContain('id="systemTimeDisplay"');
     expect(html).toContain('id="mobile-menu-btn"');
     expect(html).toContain('id="mobile-menu"');
@@ -179,13 +179,13 @@ describe('Batch E 唯讀與跳脫', () => {
     expect(html).toContain("escapeHtml(message || '未知錯誤')");
   });
 
-  it('唯讀：無編輯/刪除按鈕、無寫入型 API 呼叫', () => {
-    expect(html).not.toMatch(/<button[^>]*>[^<]*(編輯|刪除|编辑|删除)/);
-    expect(html).not.toContain('btn-danger');
-    expect(html).not.toContain('ApiClient.post');
-    expect(html).not.toContain('ApiClient.put');
-    expect(html).not.toContain('ApiClient.delete');
-    expect(html).not.toMatch(/method:\s*['"](POST|PUT|PATCH|DELETE)['"]/);
+  it('Admin 只讀、SuperAdmin 可編輯/刪除（v03.06.09 需求8）', () => {
+    expect(html).toContain('ledger-row-edit');
+    expect(html).toContain('ledger-row-delete');
+    expect(html).toContain("ApiClient.put('/api/subscription-ledger/'");
+    expect(html).toContain("ApiClient.delete('/api/subscription-ledger/'");
+    expect(html).toContain('/api/accounts/superadmin/status');
+    expect(html).toContain('state.superAdmin');
   });
 });
 

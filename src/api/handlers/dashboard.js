@@ -33,7 +33,14 @@ async function handleDashboardStats(env, config) {
     let schedulerStatusHistory = [];
     try {
       const recent = await schedulerLogsRepo.getRecent(env, 10);
-      schedulerStatusHistory = recent;
+      // v03.06.09 需求9：sched_log 原始欄位為 startedAt/sentCount/status，
+      // 前端歷史列表讀 lastRunAt/sent——此前直接回原始條目導致全顯示
+      // 「未知时间 · 未发送」。映射扁平欄位並保留原始欄位兼容。
+      schedulerStatusHistory = recent.map((entry) => ({
+        ...entry,
+        lastRunAt: entry.startedAt,
+        sent: Number(entry.sentCount || 0) > 0
+      }));
       // 兼容老前端字段：转一份扁平结构
       if (recent.length > 0) {
         const head = recent[0];
@@ -49,6 +56,15 @@ async function handleDashboardStats(env, config) {
           dedupeSkipped: head.dedupedCount,
           updatedSubscriptions: head.autoRenewedCount,
           sent: head.sentCount > 0,
+          sendResult: {
+            attempted: head.extra && head.extra.channelResults
+              ? Object.keys(head.extra.channelResults).length
+              : Number(head.sentCount || 0),
+            successCount: Number(head.sentCount || 0),
+            failedCount: head.extra && head.extra.channelResults
+              ? Object.values(head.extra.channelResults).filter((ok) => !ok).length
+              : 0
+          },
           reason: head.reason,
           status: head.status,
           extra: head.extra

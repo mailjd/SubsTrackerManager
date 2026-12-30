@@ -130,6 +130,7 @@ export async function ensureD1Schema(env) {
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        strikethrough INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (group_key, value),
         FOREIGN KEY (group_key) REFERENCES menu_option_groups(group_key) ON DELETE CASCADE
       )`),
@@ -240,6 +241,20 @@ export async function ensureD1Schema(env) {
     if (!columns.has('ownership')) {
       try { await db.prepare("ALTER TABLE accounts ADD COLUMN ownership TEXT NOT NULL DEFAULT ''").run(); }
       catch (error) { if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error; }
+    }
+    // v03.06.09 需求6：使用人刪除線欄（與 migration 0011 相同語意）。
+    try {
+      const menuInfo = await db.prepare('PRAGMA table_info(menu_options)').all();
+      const menuColumns = new Set((menuInfo.results || []).map((row) => String(row.name || '')));
+      if (menuColumns.size && !menuColumns.has('strikethrough')) {
+        await db.prepare('ALTER TABLE menu_options ADD COLUMN strikethrough INTEGER NOT NULL DEFAULT 0').run();
+      }
+    } catch (error) {
+      // 舊環境/fake D1 不支援 PRAGMA 時不阻斷啟動；migration 0011 為權威，
+      // 讀取端對缺欄有 fallback。
+      if (!String(error?.message || error).toLowerCase().includes('duplicate column')) {
+        console.warn('[d1] menu_options 刪除線欄檢查跳過:', error?.message || error);
+      }
     }
     // Batch I：狀態欄（與 migration 0009 相同語意；setup reconcile 補登避免重複加欄）。
     if (!columns.has('status')) {

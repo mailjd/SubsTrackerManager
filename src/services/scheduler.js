@@ -308,7 +308,7 @@ export async function checkExpiringSubscriptions(env) {
     const content = formatNotificationContent(enrichedSubs, config);
     const title = enrichedSubs.length === 1 ? `⚠ ${enrichedSubs[0].name}` : '订阅到期/续费提醒';
 
-    // 给 dispatch 提供主 subId+ruleId（聚合通知用第一条做归属）
+    // v03.06.09 需求2：發送仍聚合一條，日誌逐工具寫入（各自規則/正文塊）
     const primary = ready[0];
     const dispatchResult = await dispatch(
       { title, content },
@@ -317,6 +317,12 @@ export async function checkExpiringSubscriptions(env) {
         env,
         subId: primary.sub.id,
         ruleId: primary.rule.id,
+        logEntries: ready.map((c, i) => ({
+          subId: c.sub.id,
+          ruleId: c.rule.id,
+          title: `⚠ ${c.sub.name}`,
+          content: formatNotificationContent([enrichedSubs[i]], config)
+        })),
         logPrefix: '[定时任务]',
         metadata: {
           tags: enrichedSubs.map((s) => s.name),

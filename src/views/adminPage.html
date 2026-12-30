@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta name="substracker-build" content="3.6.8">
+  <meta name="substracker-build" content="3.6.9">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订阅管理系统</title>
@@ -403,6 +403,12 @@
     .subscription-excel-table tbody tr:hover td { background:#eef2ff; }
     .subscription-excel-table tbody tr.excel-row-selected td { background:#eef2ff; }
     .subscription-excel-table .excel-select-col { min-width:44px; width:44px; text-align:center; }
+    /* v03.06.09 需求11：原始模式勾選欄參考表格模式收窄至 44px（覆蓋統一表頭存的欄寬） */
+    #subscriptionsOriginalTable th[data-ucol="select"], #subscriptionsOriginalTable td[data-ucol="select"],
+    #subscriptionsOriginalTable th.original-select-col, #subscriptionsOriginalTable td.original-select-col {
+      width:44px !important; min-width:44px !important; max-width:44px !important;
+      padding-left:0 !important; padding-right:0 !important; text-align:center;
+    }
     .subscription-excel-table .excel-name-col { min-width:150px; }
     .subscription-excel-table .excel-account-col { min-width:180px; }
     .subscription-excel-table .excel-serial-col { min-width:135px; }
@@ -703,7 +709,7 @@
     </div>
     
     <details id="tableSaveDiagnosticDetails" class="text-xs text-gray-500 mb-3" style="padding:6px 0">
-      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.8</summary>
+      <summary style="cursor:pointer">保存诊断 · 页面版本 3.6.9</summary>
       <pre id="tableSaveDiagnostic" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;padding:8px">尚未发起保存。诊断仅记录版本、请求编号、字段名与校验状态，不记录账号密码或单格内容。</pre>
     </details>
     <!-- 原始模式：保持历史版本的摘要表格布局不变 -->
@@ -712,7 +718,7 @@
         <table id="subscriptionsOriginalTable" class="w-full divide-y divide-gray-200 responsive-table">
           <thead class="bg-gray-50">
             <tr>
-              <th scope="col" class="px-3 py-3 text-center text-sm font-medium text-gray-500" style="width: 42px;">
+              <th scope="col" class="original-select-col px-3 py-3 text-center text-sm font-medium text-gray-500" style="width: 44px;">
                 <span class="sr-only">选择</span>
               </th>
               <th scope="col" class="px-4 py-3 text-left text-sm font-medium text-gray-500 uppercase tracking-wider" style="width: 23%;">
@@ -2304,6 +2310,22 @@ const lunarBiz = {
       });
     }
 
+    // v03.06.09 需求12：原始/表格模式長按拖動勾選（共用邏輯，
+    // Admin/SuperAdmin 皆可用；不干擾單擊/全選/表格編輯選取/批量操作）
+    if (window.createDragCheckboxSelect && !window.__subscriptionDragSelect) {
+      window.__subscriptionDragSelect = window.createDragCheckboxSelect({
+        checkboxSelector: '#subscriptionsBody .subscription-select, #subscriptionsExcelBody .subscription-select',
+        cellSelector: '#subscriptionsBody td, #subscriptionsExcelBody td',
+        getKey: (cb) => String(cb.dataset.id || ''),
+        isSelected: (key) => selectedSubscriptionIds.has(key),
+        apply: (key, checked) => {
+          if (checked) selectedSubscriptionIds.add(key);
+          else selectedSubscriptionIds.delete(key);
+          updateSelectionUI();
+        }
+      });
+    }
+
     function setSubscriptionViewMode(mode) {
       const nextMode = ['original', 'table', 'card'].includes(mode) ? mode : 'original';
       if (!modeFilterInitialized) {
@@ -2784,7 +2806,7 @@ const lunarBiz = {
           : '<span class="text-xs text-gray-400">未设置</span>';
 
         row.innerHTML =
-          '<td data-label="选择" class="px-3 py-3 text-center"><input type="checkbox" class="subscription-select form-checkbox h-4 w-4 text-indigo-600" data-id="' + escapeHtml(String(subscription.id)) + '" ' + (selectedSubscriptionIds.has(String(subscription.id)) ? 'checked' : '') + '></td>' +
+          '<td data-label="选择" class="original-select-col px-3 py-3 text-center"><input type="checkbox" class="subscription-select form-checkbox h-4 w-4 text-indigo-600" data-id="' + escapeHtml(String(subscription.id)) + '" ' + (selectedSubscriptionIds.has(String(subscription.id)) ? 'checked' : '') + '></td>' +
           '<td data-label="名称" class="px-4 py-3"><div class="td-content-wrapper">' +
             nameHtml +
             accountHtml +
@@ -2867,6 +2889,11 @@ const lunarBiz = {
 
       document.querySelectorAll('.subscription-select').forEach((input) => {
         input.addEventListener('change', () => {
+          // v03.06.09 需求12：拖選 mousedown 已套用，抑制 click 翻轉
+          if (window.__subscriptionDragSelect && window.__subscriptionDragSelect.isSuppressingClick()) {
+            updateSelectionUI();
+            return;
+          }
           const id = String(input.dataset.id || '');
           if (!id) return;
           if (input.checked) selectedSubscriptionIds.add(id);
@@ -3683,6 +3710,7 @@ const lunarBiz = {
       document.body.classList.add('overflow-hidden'); // 禁止背景滚动
 
       document.getElementById('subscriptionForm').reset();
+      document.getElementById('users').dataset.baselineUsers = '';
       document.getElementById('currency').value = 'CNY'; // 默认设置为CNY
       document.getElementById('subscriptionId').value = '';
       const syncDbWrap = document.getElementById('syncAccountDatabaseOnCreateWrap');
@@ -3763,6 +3791,7 @@ const lunarBiz = {
         document.getElementById('account').value = subscription.account || '';
         document.getElementById('accountSerial').value = subscription.accountSerial || '';
         document.getElementById('users').value = subscription.users || '';
+        document.getElementById('users').dataset.baselineUsers = subscription.users || '';
         document.getElementById('notes').value = subscription.notes || '';
         document.getElementById('amount').value =
           subscription.amount !== null && subscription.amount !== undefined ? subscription.amount : '';
@@ -4356,6 +4385,9 @@ const lunarBiz = {
       users: [...MENU_DEFAULTS.users]
     };
     let currentMenuGroup = null;
+    // v03.06.09 需求6：被標記刪除線的使用人（新增訂閱下拉不加載；
+    // 編輯既有訂閱已含該人時以 baseline 保留顯示）
+    let strikethroughUsers = new Set();
 
     function normalizeClientMenuList(list, fallback) {
       if (!Array.isArray(list)) return [...fallback];
@@ -4375,6 +4407,13 @@ const lunarBiz = {
           memberLevels: normalizeClientMenuList(data.menus.memberLevels, MENU_DEFAULTS.memberLevels),
           users: normalizeClientMenuList(data.menus.users, MENU_DEFAULTS.users)
         };
+        strikethroughUsers = new Set(
+          Array.isArray(data.strikethroughUsers)
+            ? data.strikethroughUsers
+            : (Array.isArray(data.items)
+              ? data.items.filter((item) => item.group === 'users' && item.strikethrough).map((item) => item.value)
+              : [])
+        );
         refreshMenuDropdowns();
         if (currentMenuGroup) renderMenuManager();
         return menuOptionsCache;
@@ -4453,7 +4492,10 @@ const lunarBiz = {
         // 使用人是多选菜单：已选人员不再重复显示；选中一人后恢复完整的剩余菜单。
         if (group === 'users') {
           const selected = new Set(getUserMenuState(input).selected);
-          filtered = filtered.filter(item => !selected.has(item));
+          const baseline = new Set(String(input.dataset.baselineUsers || '')
+            .split(/[,，]/).map((v) => v.trim()).filter(Boolean));
+          filtered = filtered.filter(item => !selected.has(item)
+            && (!strikethroughUsers.has(item) || baseline.has(item)));
         }
 
         list.innerHTML = '';
@@ -4471,6 +4513,11 @@ const lunarBiz = {
           item.className = 'dropdown-item';
           item.textContent = opt;
           item.dataset.value = opt;
+          if (group === 'users' && strikethroughUsers.has(opt)) {
+            item.style.textDecoration = 'line-through';
+            item.style.color = '#9ca3af';
+            item.title = '已標記刪除線（編輯既有訂閱保留顯示）';
+          }
           list.appendChild(item);
         });
       };
@@ -4547,8 +4594,9 @@ const lunarBiz = {
         const row = document.createElement('div');
         row.className = 'flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50';
         const label = document.createElement('div');
-        label.className = 'text-sm text-gray-800 break-all';
-        label.textContent = option;
+        label.className = 'text-sm break-all ' + (currentMenuGroup === 'users' && strikethroughUsers.has(option)
+          ? 'text-gray-400 line-through' : 'text-gray-800');
+        label.textContent = option + (currentMenuGroup === 'users' && strikethroughUsers.has(option) ? '（已標記刪除線）' : '');
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'menu-option-delete text-xs text-red-600 hover:text-red-800 whitespace-nowrap';
@@ -5420,6 +5468,7 @@ const lunarBiz = {
           document.getElementById('account').value = subscription.account || '';
           document.getElementById('accountSerial').value = subscription.accountSerial || '';
           document.getElementById('users').value = subscription.users || '';
+        document.getElementById('users').dataset.baselineUsers = subscription.users || '';
             document.getElementById('notes').value = subscription.notes || '';
           document.getElementById('amount').value = subscription.amount !== null && subscription.amount !== undefined ? subscription.amount : '';
           document.getElementById('currency').value = subscription.currency || 'CNY'; // 默认设置为 CNY
@@ -7065,7 +7114,7 @@ const lunarBiz = {
       if(d.version){
         const footer=document.createElement('div');
         footer.className='text-center text-xs text-gray-400 py-4';
-        footer.textContent='SubsTracker v'+d.version;
+        footer.textContent='SubsTracker v'+String(d.version).split('.').map(function(n){return String(n).padStart(2,'0');}).join('.');
         document.body.appendChild(footer);
       }
     }).catch(()=>{});
@@ -7791,9 +7840,17 @@ const lunarBiz = {
     if(def.type==='date') return dateOnly(sub[def.id]);
     return baseDisplayValue(sub,def.id);
   }
-  function tableMenuValues(def){
+  function tableMenuValues(def, currentValue){
     if(def.type==='menu'){
-      try { return Array.isArray(menuOptionsCache?.[def.menuGroup]) ? menuOptionsCache[def.menuGroup] : []; } catch(_) { return []; }
+      try {
+        const values = Array.isArray(menuOptionsCache?.[def.menuGroup]) ? menuOptionsCache[def.menuGroup] : [];
+        // v03.06.09 需求6：表格模式使用人同樣不加載被標記人員（本行已含者保留）
+        if (def.menuGroup === 'users' && typeof strikethroughUsers !== 'undefined') {
+          const current = new Set(String(currentValue || '').split(/[,，]/).map((v) => v.trim()).filter(Boolean));
+          return values.filter((value) => !strikethroughUsers.has(value) || current.has(value));
+        }
+        return values;
+      } catch(_) { return []; }
     }
     if(def.type==='accountMenu'){
       try { return (accountsCache||[]).map((item)=>String(item.account||'').trim()).filter(Boolean); } catch(_) { return []; }
@@ -7821,7 +7878,7 @@ const lunarBiz = {
     } else {
       editor=document.createElement('input'); editor.className='subscription-table-cell-editor'; editor.type=def.type==='date'?'date':(['number','decimal'].includes(def.type)?'number':'text');
       if(def.type==='number') editor.step='1'; if(def.type==='decimal') editor.step='0.01';
-      const menuValues=tableMenuValues(def);
+      const menuValues=tableMenuValues(def, initial);
       if(menuValues.length){
         const listId='tableCellOptions_'+def.id+'_'+String(sub.id).replace(/[^a-zA-Z0-9_-]/g,'_');
         const datalist=document.createElement('datalist'); datalist.id=listId;

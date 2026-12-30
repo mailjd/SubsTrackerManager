@@ -61,9 +61,10 @@ async function handleApiRequest(request, env) {
   }
 
   // 訂閱帳本（唯讀，JWT 門禁之後）：列表與 CSV 匯出
-  if (path === '/subscription-ledger' || path === '/subscription-ledger/export') {
+  if (path === '/subscription-ledger' || path === '/subscription-ledger/export'
+    || /^\/subscription-ledger\/[^/]+\/?$/.test(path)) {
     const { handleSubscriptionLedger } = await import('./handlers/subscription-ledger.js');
-    return handleSubscriptionLedger(request, env, path);
+    return handleSubscriptionLedger(request, env, path, config);
   }
 
   // 新增路由：提醒规则 / 通知日志 / 调度日志（提醒规则 / 通知日志 / 调度日志）

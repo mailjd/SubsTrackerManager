@@ -37,6 +37,21 @@
     .ranking-progress-bar.color-3{background:linear-gradient(90deg,#f59e0b,#d97706)}
     .ranking-progress-bar.color-4{background:linear-gradient(90deg,#ef4444,#dc2626)}
     .ranking-progress-bar.color-5{background:linear-gradient(90deg,#8b5cf6,#7c3aed)}
+    /* v03.06.09 調整2：自動提醒任務歷史狀態顏色（深淺色均清晰） */
+    .sched-status-badge{display:inline-block;padding:0.125rem 0.625rem;border-radius:9999px;font-size:0.75rem;font-weight:600;vertical-align:1px}
+    .sched-status-success{background:#d1fae5;color:#065f46}
+    .sched-status-skipped{background:#fef3c7;color:#92400e}
+    .sched-status-error{background:#fee2e2;color:#991b1b}
+    .sched-status-idle{background:#e5e7eb;color:#374151}
+    .sched-history-row{border-left:3px solid transparent;padding-left:0.625rem}
+    .sched-history-row.sched-row-success{border-left-color:#10b981}
+    .sched-history-row.sched-row-skipped{border-left-color:#f59e0b}
+    .sched-history-row.sched-row-error{border-left-color:#ef4444}
+    .sched-history-row.sched-row-idle{border-left-color:#9ca3af}
+    html.dark .sched-status-success{background:rgba(16,185,129,.22);color:#6ee7b7}
+    html.dark .sched-status-skipped{background:rgba(245,158,11,.22);color:#fcd34d}
+    html.dark .sched-status-error{background:rgba(239,68,68,.22);color:#fca5a5}
+    html.dark .sched-status-idle{background:#374151;color:#d1d5db}
     .empty-state{text-align:center;padding:3rem 1rem;color:#9ca3af}
     .empty-state-icon{font-size:3rem;margin-bottom:1rem;opacity:0.5}
     .empty-state-text{font-size:0.875rem}
@@ -151,6 +166,7 @@
         <div class="flex items-center gap-2">
           <i class="fas fa-history text-indigo-500"></i>
           <h3 class="text-lg font-medium text-gray-900">自动提醒任务状态</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="schedulerStatus" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
         </div>
         <span class="px-3 py-1 bg-indigo-100 text-indigo-800 text-xs font-medium rounded-full">Cron 可观测性</span>
       </div>
@@ -160,7 +176,7 @@
     </div>
 
     <div class="flex items-center justify-between mb-4">
-      <h2 class="text-lg font-medium text-gray-900"><i class="fas fa-chart-pie text-indigo-500 mr-2"></i>数据概览</h2>
+      <h2 class="text-lg font-medium text-gray-900"><i class="fas fa-chart-pie text-indigo-500 mr-2"></i>数据概览 <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="statsGrid" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button></h2>
       <button id="refreshBtn" onclick="manualRefresh()" class="text-sm text-indigo-600 hover:text-indigo-800 px-3 py-1 rounded hover:bg-indigo-50 transition">
         <i class="fas fa-sync-alt mr-1"></i>刷新
       </button>
@@ -178,6 +194,7 @@
           <div class="flex items-center gap-2">
             <i class="fas fa-chart-bar text-purple-500"></i>
             <h3 class="text-lg font-medium text-gray-900">按类型支出排行</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="expenseByType" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
           </div>
           <span class="px-3 py-1 bg-indigo-100 text-indigo-800 text-xs font-medium rounded-full">年度统计 (折合CNY)</span>
         </div>
@@ -191,6 +208,7 @@
           <div class="flex items-center gap-2">
             <i class="fas fa-tags text-green-500"></i>
             <h3 class="text-lg font-medium text-gray-900">按订阅名称支出统计</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="expenseByName" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
           </div>
           <span class="px-3 py-1 bg-indigo-100 text-indigo-800 text-xs font-medium rounded-full">年度统计 (折合CNY)</span>
         </div>
@@ -205,6 +223,7 @@
         <div class="flex items-center gap-2">
           <i class="fas fa-calendar-check text-blue-500"></i>
           <h3 class="text-lg font-medium text-gray-900">最近支付</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="recentPayments" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
         </div>
         <span class="px-3 py-1 bg-indigo-100 text-indigo-800 text-xs font-medium rounded-full">过去7天</span>
       </div>
@@ -218,6 +237,7 @@
         <div class="flex items-center gap-2">
           <i class="fas fa-clock text-yellow-500"></i>
           <h3 class="text-lg font-medium text-gray-900">即将续费</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="upcomingRenewals" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
         </div>
         <span class="px-3 py-1 bg-indigo-100 text-indigo-800 text-xs font-medium rounded-full">未来7天</span>
       </div>
@@ -231,6 +251,7 @@
         <div class="flex items-center gap-2">
           <i class="fas fa-stream text-indigo-500"></i>
           <h3 class="text-lg font-medium text-gray-900">自动提醒任务历史（最近10次）</h3>
+          <button type="button" class="dash-collapse-btn text-gray-400 hover:text-indigo-600 px-1" data-dash-target="schedulerStatusHistory" aria-expanded="true" aria-label="摺疊/展開"><i class="fas fa-chevron-down text-xs"></i></button>
         </div>
       </div>
       <div class="p-6" id="schedulerStatusHistory">
@@ -412,9 +433,20 @@
             schedulerHistoryEl.innerHTML = '<div class="text-sm text-gray-500">暂无历史记录</div>';
           } else {
             schedulerHistoryEl.innerHTML = schedulerHistory.slice(0, 10).map(item => {
-              const when = formatDashboardDate(item.lastRunAt, true, '未知时间');
-              const sent = item.sent ? '已发送' : '未发送';
-              return `<div class="py-2 border-b border-gray-100 last:border-b-0 text-sm"><div class="font-medium text-gray-800">${escapeHtml(when)} · ${escapeHtml(sent)}</div><div class="text-xs text-gray-500 mt-1">${escapeHtml(item.reason || '-')}</div></div>`;
+              // v03.06.09 需求9：兼容 sched_log 原始欄位 startedAt/sentCount/status
+              const when = formatDashboardDate(item.lastRunAt || item.startedAt, true, '未知时间');
+              const sentCount = safeNumber(item.sentCount);
+              const sent = (item.sent !== undefined ? item.sent : sentCount > 0) ? '已发送' : '未发送';
+              const statusLabel = item.status === 'ok' ? '成功' : (item.status === 'skipped' ? '跳过' : (item.status === 'error' ? '失败' : ''));
+              // v03.06.09 調整2：狀態顏色區分（成功綠/跳过黃/失敗紅/未發送灰）
+              const statusKind = item.status === 'error' ? 'error'
+                : item.status === 'skipped' ? 'skipped'
+                : (item.status === 'ok' && sent === '已发送') ? 'success' : 'idle';
+              const detail = '检查 ' + safeNumber(item.checkedCount) + ' · 命中 ' + safeNumber(item.matchedCount)
+                + ' · 去重跳过 ' + safeNumber(item.dedupedCount) + ' · 发送 ' + sentCount
+                + ' · 自动续订 ' + safeNumber(item.autoRenewedCount)
+                + (item.timezone ? ' · ' + item.timezone + ' ' + safeNumber(item.currentHour) + '时' : '');
+              return `<div class="sched-history-row sched-row-${statusKind} py-2 border-b border-gray-100 last:border-b-0 text-sm"><div class="font-medium text-gray-800">${escapeHtml(when)} <span class="sched-status-badge sched-status-${statusKind}">${escapeHtml(sent)}${escapeHtml(statusLabel ? ' · ' + statusLabel : '')}</span></div><div class="text-xs text-gray-500 mt-1">${escapeHtml(detail)}</div><div class="text-xs text-gray-500 mt-1">${escapeHtml(item.reason || '-')}</div></div>`;
             }).join('');
           }
         }
@@ -526,6 +558,31 @@
       btn.disabled = false;
     }
     window.manualRefresh = manualRefresh;
+
+    // v03.06.09 需求10：所有模塊摺疊/展開，狀態存本機 localStorage，默認展開
+    (function initDashboardCollapse() {
+      var KEY = 'dashboardCollapseV1';
+      var state = {};
+      try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { state = {}; }
+      function apply(btn) {
+        var target = document.getElementById(btn.dataset.dashTarget);
+        if (!target) return;
+        var collapsed = state[btn.dataset.dashTarget] === true;
+        target.style.display = collapsed ? 'none' : '';
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        var icon = btn.querySelector('i');
+        if (icon) icon.className = 'fas text-xs ' + (collapsed ? 'fa-chevron-right' : 'fa-chevron-down');
+      }
+      document.querySelectorAll('.dash-collapse-btn').forEach(function (btn) {
+        apply(btn);
+        btn.addEventListener('click', function () {
+          var id = btn.dataset.dashTarget;
+          state[id] = !(state[id] === true);
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+          apply(btn);
+        });
+      });
+    })();
 
     // 初始化时间显示和数据加载
     showSystemTime();

@@ -146,6 +146,7 @@ describe('需求15/16 Dashboard', () => {
       /^formatPercent\(/,
       /^formatTrend\(/,
       /^trendDirection$/,
+      /^statusKind$/,
       /^trendIcon$/,
       /^sentBadge$/,
       /^\(i%5\)\+1$/,
@@ -165,6 +166,8 @@ describe('需求15/16 Dashboard', () => {
     }
     // trendDirection 進 class 前走白名單
     expect(body).toContain("['up', 'down', 'flat'].includes(monthlyExpense.trendDirection)");
+    // statusKind 只由字面量三元產生（error/skipped/success/idle），進 class 安全
+    expect(body).toContain("item.status === 'error' ? 'error'");
     expect(body).not.toContain('${data.monthlyExpense.trendDirection}');
   });
 });

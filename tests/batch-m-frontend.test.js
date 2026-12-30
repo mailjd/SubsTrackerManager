@@ -33,17 +33,17 @@ const notify = readView('notifyLogsPage.html', notifyLogsPageHtml);
 const history = readView('historyPage.html', historyPageHtml);
 
 describe('Batch M 版本與發布邊界', () => {
-  it('VERSION 3.6.8 三處同步、TABLE_EDIT_PROTOCOL=2', () => {
-    expect(VERSION).toBe('3.6.8');
+  it('VERSION 3.6.9 三處同步、TABLE_EDIT_PROTOCOL=2', () => {
+    expect(VERSION).toBe('3.6.9');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.8"');
-    expect(packageJson.version).toBe('3.6.8');
+    expect(admin).toContain('content="3.6.9"');
+    expect(packageJson.version).toBe('3.6.9');
   });
   it('deploy.yml 只 workflow_dispatch、README 無版本記錄、migration 0010 additive', () => {
     const deploy = deployYml;
     expect(deploy).toContain('workflow_dispatch');
     expect(deploy).not.toMatch(/^\s+push:/m);
-    expect(readmeMd).not.toContain('3.6.8');
+    expect(readmeMd).not.toContain('3.6.9');
     const migration = migration0010;
     expect(migration).toContain('CREATE TABLE IF NOT EXISTS account_credential_categories');
     expect(migration).not.toMatch(/DROP TABLE|ALTER TABLE/i);
@@ -67,9 +67,11 @@ describe('Batch M 需求1 工具密碼分類 UI', () => {
 
 describe('Batch M 需求2/3 拖動勾選與序號升序', () => {
   it('拖選以第一框狀態為準、Admin 只讀禁用、抑制拖後 click', () => {
-    expect(database).toContain('dragSelect={checked:!selectedAccounts.has(key)}');
-    expect(database).toContain('dragSelectSuppressClickUntil');
-    expect(database).toContain('e.button!==0||isReadOnly()');
+    // v03.06.09 需求12：改用共用拖選邏輯（theme-resources）
+    expect(database).toContain('window.createDragCheckboxSelect({');
+    expect(database).toContain('enabled:()=>!isReadOnly()');
+    expect(database).toContain('accountDragSelect.isSuppressingClick()');
+    expect(theme).toContain('drag = { checked: !opts.isSelected(key) }');
   });
   it('預設序號升序、layout 版本化 V2 遷移舊預設、自訂保留', () => {
     expect(database).toContain('databaseTableLayoutV2');

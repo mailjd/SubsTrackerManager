@@ -1,8 +1,7 @@
 import { getConfig } from '../../data/config.js';
 import { decryptCredential, encryptCredential } from '../../core/credentials.js';
-import { generateJWT, verifyJWT } from '../../core/auth.js';
-import { hasSuperAdminPassword, verifySuperAdminPassword } from '../../core/superadmin.js';
-import { getCookieValue } from '../utils.js';
+import { generateJWT } from '../../core/auth.js';
+import { hasSuperAdminPassword, verifySuperAdminPassword, isSuperAdminUnlocked } from '../../core/superadmin.js';
 import {
   ACCOUNT_IMPORT_TEMPLATE_BASE64,
   ACCOUNT_IMPORT_TEMPLATE_FILENAME,
@@ -94,12 +93,6 @@ function getClientIp(request) {
   return request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
 }
 
-async function isSuperAdminUnlocked(request, config) {
-  const token = getCookieValue(request.headers.get('Cookie'), SUPERADMIN_COOKIE);
-  if (!token) return false;
-  const payload = await verifyJWT(token, `${config.JWT_SECRET}:superadmin`);
-  return !!(payload && payload.role === 'superadmin');
-}
 
 async function getSuperAdminAttempts(env, ip) {
   const raw = await env.SUBSCRIPTIONS_KV.get(`superadmin_attempts:${ip}`);

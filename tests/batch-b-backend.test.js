@@ -78,9 +78,9 @@ describe('Batch B menu-options API（KV fallback）', () => {
       'subscriptionNames', 'subscriptionTypes', 'categories', 'memberLevels', 'users'
     ]);
     expect(body.items.filter((item) => item.group === 'subscriptionNames')).toEqual([
-      { group: 'subscriptionNames', value: 'Alpha', sortOrder: 0, updatedAt: null },
-      { group: 'subscriptionNames', value: 'Beta', sortOrder: 1, updatedAt: null },
-      { group: 'subscriptionNames', value: 'Gamma', sortOrder: 2, updatedAt: null }
+      { group: 'subscriptionNames', value: 'Alpha', sortOrder: 0, updatedAt: null, strikethrough: false },
+      { group: 'subscriptionNames', value: 'Beta', sortOrder: 1, updatedAt: null, strikethrough: false },
+      { group: 'subscriptionNames', value: 'Gamma', sortOrder: 2, updatedAt: null, strikethrough: false }
     ]);
   });
 
@@ -98,7 +98,7 @@ describe('Batch B menu-options API（KV fallback）', () => {
     expect(res.status).toBe(200);
     expect(body.menus.memberLevels).toEqual(['Pro版', 'Plus会员']);
     expect(body.items.find((item) => item.value === 'Pro版'))
-      .toEqual({ group: 'memberLevels', value: 'Pro版', sortOrder: 0, updatedAt: null });
+      .toEqual({ group: 'memberLevels', value: 'Pro版', sortOrder: 0, updatedAt: null, strikethrough: false });
     const sub = await subRepo.getById(env, 'sub-rename');
     expect(sub.memberLevel).toBe('Pro会员');
     expect(sub.name).toBe('Beta');
@@ -294,8 +294,9 @@ function createFakeD1() {
       return [];
     }
     if (s.startsWith('UPDATE menu_options SET sort_order = ?')) {
-      const row = tables.menu_options.find((r) => r.group_key === binds[2] && r.value === binds[3]);
-      if (row) { row.sort_order = binds[0]; row.updated_at = binds[1]; }
+      // v03.06.09 需求7：排序只改 sort_order，不刷新 updated_at
+      const row = tables.menu_options.find((r) => r.group_key === binds[1] && r.value === binds[2]);
+      if (row) { row.sort_order = binds[0]; }
       return [];
     }
     if (s.startsWith('SELECT DISTINCT TRIM(account_type)')) {

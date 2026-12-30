@@ -136,16 +136,22 @@
       </div>
     </div>
 
-    <!-- v03.06.08 需求8：統計按工具（訂閱名稱）/渠道自動分類 -->
+    <!-- v03.06.08 需求8 統計；v03.06.09 需求3：默認摺疊，手動切換 -->
     <div class="mb-6">
       <div class="flex items-center justify-between mb-2">
-        <h3 class="text-sm font-semibold text-gray-700"><i class="fas fa-layer-group mr-1 text-indigo-600"></i>按工具分類統計</h3>
+        <button id="toolStatsToggle" type="button" aria-expanded="false" class="text-sm font-semibold text-gray-700 hover:text-indigo-700">
+          <i class="fas fa-layer-group mr-1 text-indigo-600"></i>按工具分類統計
+          <i id="toolStatsChevron" class="fas fa-chevron-right ml-1 text-xs text-gray-400"></i>
+          <span class="text-xs font-normal text-gray-400 ml-1">點擊展開</span>
+        </button>
         <span class="text-xs text-gray-400">同名訂閱合併計算，不受列表條數上限截斷</span>
       </div>
-      <div id="toolStats" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-        <div class="stat-card text-sm text-gray-400">載入中…</div>
+      <div id="toolStatsBody" class="hidden">
+        <div id="toolStats" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div class="stat-card text-sm text-gray-400">載入中…</div>
+        </div>
+        <div id="channelStats" class="flex flex-wrap gap-2 mt-3"></div>
       </div>
-      <div id="channelStats" class="flex flex-wrap gap-2 mt-3"></div>
     </div>
 
     <!-- 筛选条 -->
@@ -159,19 +165,9 @@
         </div>
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">渠道</label>
+          <!-- v03.06.09 需求4：只列系統設置已啟用渠道；舊記錄未啟用渠道在「全部」下仍可查 -->
           <select id="filterChannel" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white">
             <option value="">全部</option>
-            <option value="telegram">Telegram</option>
-            <option value="notifyx">NotifyX</option>
-            <option value="webhook">Webhook</option>
-            <option value="wechatbot">企业微信</option>
-            <option value="email">邮件</option>
-            <option value="bark">Bark</option>
-            <option value="gotify">Gotify</option>
-            <option value="serverchan">Server酱</option>
-            <option value="pushplus">PushPlus</option>
-            <option value="ntfy">ntfy</option>
-            <option value="dingtalk">钉钉机器人</option>
           </select>
         </div>
         <div>
@@ -259,6 +255,21 @@
      */
     let userTz = 'UTC';
     let subNameMap = {};
+    const CHANNEL_LABELS = {
+      telegram: 'Telegram', notifyx: 'NotifyX', webhook: 'Webhook',
+      wechatbot: '企业微信', email: '邮件', bark: 'Bark', gotify: 'Gotify',
+      serverchan: 'Server酱', pushplus: 'PushPlus', ntfy: 'ntfy', dingtalk: '钉钉机器人'
+    };
+    function renderChannelFilterOptions(enabledChannels) {
+      const select = document.getElementById('filterChannel');
+      if (!select || !Array.isArray(enabledChannels)) return;
+      const current = select.value;
+      const enabled = enabledChannels.filter((name) => CHANNEL_LABELS[name]);
+      select.innerHTML = '<option value="">全部</option>' + enabled.map((name) =>
+        '<option value="' + escapeHtml(name) + '">' + escapeHtml(CHANNEL_LABELS[name]) + '</option>').join('');
+      // 已選渠道被停用時回到「全部」（舊記錄仍可查）
+      select.value = enabled.includes(current) ? current : '';
+    }
 
     function fmtTime(iso) {
       try {
@@ -342,7 +353,7 @@
         // 後端未回 stats 時以當前列表兜底分組
         const groups = new Map();
         (logs || []).forEach((l) => {
-          const name = subNameMap[l.subId] || l.subId || '未知訂閱';
+          const name = l.subName || subNameMap[l.subId] || l.subId || '未知訂閱';
           if (!groups.has(name)) groups.set(name, { name, total: 0, success: 0, failed: 0, latestSuccessAt: '' });
           const g = groups.get(name);
           g.total += 1;
@@ -421,6 +432,7 @@
         const data = await ApiClient.get('/api/notification-logs', params);
         const logs = (data && data.logs) || [];
 
+        renderChannelFilterOptions(data && data.enabledChannels);
         const stats = data && data.stats ? data.stats : null;
         document.getElementById('metricTotal').textContent = stats ? stats.total : logs.length;
         document.getElementById('metricSuccess').textContent = stats ? stats.success : logs.filter(l => l.status === 'success').length;
@@ -433,7 +445,8 @@
           return;
         }
         tbody.innerHTML = logs.map(l => {
-          const subName = subNameMap[l.subId] || l.subId;
+          // v03.06.09 需求2：拆分行以該工具名顯示（subName），正文為該工具塊
+          const subName = l.subName || subNameMap[l.subId] || l.subId;
           const rowClass = l.status === 'failed' ? 'row-failed' : 'row-success';
           const encodedKey = escapeHtml(encodeURIComponent(l.key || ''));
           return '<tr class="' + rowClass + ' hover:bg-opacity-75">'
@@ -627,6 +640,14 @@
       deleteNotifyKeys([...selectedNotifyKeys], '已選的 ' + selectedNotifyKeys.size + ' 條通知歷史記錄');
     });
     document.getElementById('notifyResetBtn').addEventListener('click', resetNotifyLogs);
+    document.getElementById('toolStatsToggle').addEventListener('click', () => {
+      const body = document.getElementById('toolStatsBody');
+      const expanded = body.classList.toggle('hidden') === false;
+      document.getElementById('toolStatsToggle').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      document.getElementById('toolStatsChevron').className =
+        'fas ml-1 text-xs text-gray-400 ' + (expanded ? 'fa-chevron-down' : 'fa-chevron-right');
+      document.querySelector('#toolStatsToggle .text-xs.font-normal').textContent = expanded ? '點擊摺疊' : '點擊展開';
+    });
     document.getElementById('notifyClearHeaderFiltersBtn').addEventListener('click', () => {
       if (window.resetUnifiedTableFilters) window.resetUnifiedTableFilters('notifyLogs');
     });
@@ -644,9 +665,9 @@
           clearBtnId: 'notifyClearHeaderFiltersBtn'
         });
       }
-      await loadConfig();
+      // v03.06.09 需求1：配置/訂閱名並行載入，不串行阻塞列表
+      await Promise.all([loadConfig(), loadSubs()]);
       startClock();
-      await loadSubs();
       await Promise.all([loadLogs(), loadSchedLogs()]);
     })();
   </script>

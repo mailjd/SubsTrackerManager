@@ -31,3 +31,17 @@ export async function verifySuperAdminPassword(password, env) {
   ]);
   return constantTimeEqual(actualHash, expectedHash);
 }
+
+/**
+ * v03.06.09 需求8：SuperAdmin 解鎖狀態共用判定（帳號庫/訂閱歷史共用，
+ * 與 accounts handler 原邏輯一致：superadmin_token cookie + role claim）。
+ * @param {Request} request @param {any} config
+ */
+export async function isSuperAdminUnlocked(request, config) {
+  const { getCookieValue } = await import('../api/utils.js');
+  const { verifyJWT } = await import('./auth.js');
+  const token = getCookieValue(request.headers.get('Cookie'), 'superadmin_token');
+  if (!token || !config || !config.JWT_SECRET) return false;
+  const payload = await verifyJWT(token, `${config.JWT_SECRET}:superadmin`);
+  return !!(payload && payload.role === 'superadmin');
+}

@@ -28,10 +28,10 @@ const notify = readView('notifyLogsPage.html', notifyLogsPageHtml);
 const database = readView('databasePage.html', databasePageHtml);
 
 describe('Batch L 版本', () => {
-  it('VERSION 3.6.8、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
-    expect(VERSION).toBe('3.6.8');
+  it('VERSION 3.6.9、TABLE_EDIT_PROTOCOL 不變、adminPage 標記同步', () => {
+    expect(VERSION).toBe('3.6.9');
     expect(TABLE_EDIT_PROTOCOL).toBe(2);
-    expect(admin).toContain('content="3.6.8"');
+    expect(admin).toContain('content="3.6.9"');
   });
 });
 
@@ -101,7 +101,7 @@ describe('Batch L 需求3/4/5 基礎資料庫', () => {
     expect(database).toContain("String(n).padStart(3, '0')"); // 序號 3 字元 001/002……999
   });
   it('操作欄：全部類別不顯示、個別類別顯示編輯/刪除；無上移/下移/改名', () => {
-    expect(database).toContain("if (filterGroup !== 'all') {"); // 全部類別不顯示操作欄
+    expect(database).toContain("if (filterGroup !== 'all' && row.cells[filterGroup]) {"); // 全部類別不顯示操作欄
     expect(database).toContain("actionBtn('edit', '編輯'");
     expect(database).toContain("actionBtn('delete', '刪除'");
     expect(database).not.toContain("actionBtn('move-up'");
@@ -109,14 +109,14 @@ describe('Batch L 需求3/4/5 基礎資料庫', () => {
     expect(database).not.toContain("actionBtn('rename'");
     // 個別類別單欄聚焦：只顯示該類別欄+序號/最後修改/操作
     expect(database).toContain("['seq', filterGroup, 'updatedAt', 'actions']");
-    expect(database).toContain("['seq', ...BASIC_DATA_COLS]");
+    expect(database).toContain("['seq', ...BASIC_MENU_GROUPS.map((g) => g.key)]"); // v03.06.09 需求7 全部類別無最後修改時間
   });
-  it('雙擊編輯兩視圖適用：值格可編輯、組尾空白格不可編輯、空值刪除、異動確認', () => {
+  it('雙擊編輯兩視圖適用：值格可編輯、空格雙擊新增、空值刪除、異動確認', () => {
     expect(database).toContain('basic-value-cell');
     expect(database).toContain("event.target.closest('td.basic-value-cell')");
     expect(database).toContain('beginBasicInlineEdit(td)');
     expect(database).toContain('空值刪除');
-    expect(database).toContain('組尾空白格不可編輯');
+    expect(database).toContain('basic-empty-cell'); // v03.06.09 需求5 空格雙擊新增
     expect(database).toContain("'/api/menu-options/batch-edit'");
   });
   it('批量編輯模式兩視圖適用：按鈕/統一保存/取消、彙總確認', () => {
